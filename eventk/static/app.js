@@ -34,9 +34,11 @@ const badge = s => `<span class="badge ${s}">${s}</span>`;
 const dateStamp = d => { const x = new Date(d); return `<div class="date"><b>${x.getDate()}</b> ${x.toLocaleString([], {month: 'long', year: 'numeric'})}, ${x.toLocaleTimeString([], {timeStyle: 'short'})}</div>`; };
 const act = (path, method, body) => async () => { await api(path, method, body); await render(); };
 
-const go = h => location.hash === '#' + h ? run(render) : (location.hash = h);
-const link = (h, text, cls = 'button') => `<a class="${cls}" href="#${h}">${text}</a>`;
-let filters = {}, cart = null, after = null, seq = 0;
+const url = h => { const [n, id] = h.split('/'); return (n === 'home' ? 'index' : n) + '.html' + (id ? '?id=' + id : ''); };
+const save = () => sessionStorage.setItem('state', JSON.stringify({filters, cart, after}));
+const go = h => { save(); location.href = url(h); };
+const link = (h, text, cls = 'button') => `<a class="${cls}" href="${url(h)}">${text}</a>`;
+let {filters = {}, cart = null, after = null} = JSON.parse(sessionStorage.getItem('state') || '{}'), seq = 0;
 const getEvents = q => api('events?' + new URLSearchParams(Object.entries(q || {}).filter(x => x[1])));
 const find = (list, id) => { const x = list.find(i => String(i.id) === id); if (!x) throw Error('Not found or no longer available'); return x; };
 const place = e => `${esc(e.venues.name)}, ${esc(e.venues.city)}`;
@@ -74,7 +76,7 @@ const visitor = {
     const fields = input('q', 'Search', 'text', filters.q, '') + input('city', 'City', 'text', filters.city, '') +
       select('category', 'Category', [['', 'All'], ...opts.categories.map(c => [c.id, c.name])], filters.category) +
       input('date', 'Date', 'date', filters.date, '') + input('max_price', 'Maximum price', 'number', filters.max_price, 'min="0"');
-    return '<h1>Explore events</h1>' + form('search', fields, 'Search', async d => { filters = d; await render(); }) + grid(await getEvents(filters), eventCard);
+    return '<h1>Explore events</h1>' + form('search', fields, 'Search', async d => { filters = d; save(); await render(); }) + grid(await getEvents(filters), eventCard);
   },
   async categories() {
     return '<h1>Categories</h1>' + grid(opts.categories, c => `<h3>${esc(c.name)}</h3>` + button('Show events', () => { filters = {category: c.id}; go('explore'); }));
@@ -263,17 +265,19 @@ menus.organizer = {home: 'Dashboard', events: 'My events', create: 'Create event
 menus.venue_manager = {home: 'Dashboard', venues: 'My venues', requests: 'Booking requests', calendar: 'Availability', schedule: 'Scheduled events', notifications: 'Notifications', profile: 'Profile'};
 menus.admin = {home: 'Dashboard', users: 'Users', events: 'Events', categories: 'Categories', venues: 'Venues', bookings: 'Bookings', payments: 'Payments', complaints: 'Complaints', reviews: 'Reviews', reports: 'Reports', notifications: 'Notifications', profile: 'Profile'};
 
-const logout = () => { token = user = cart = after = null; sessionStorage.removeItem('token'); };
+const logout = () => { token = user = cart = after = null; sessionStorage.removeItem('token'); sessionStorage.removeItem('state'); };
 
 async function render() {
   const n = ++seq, who = user?.role || 'visitor', pages = user ? roles[who] : visitor;
-  let [name, id] = location.hash.slice(1).split('/');
+  let name = location.pathname.split('/').pop().replace('.html', '');
+  if (name === 'index') name = 'home';
+  const id = new URLSearchParams(location.search).get('id');
   if (!Object.hasOwn(pages, name)) name = 'home';
   forms = {}; acts = {};
   opts = await api('options');
   const html = await pages[name](id);
   if (n !== seq) return;
-  $('#nav').innerHTML = Object.entries(menus[who]).map(([h, t]) => `<a href="#${h}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
+  $('#nav').innerHTML = Object.entries(menus[who]).map(([h, t]) => `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
     (user ? button('Log out', () => { logout(); go('home'); }) : '');
   $('#main').innerHTML = html;
 }
@@ -289,7 +293,6 @@ document.addEventListener('click', e => {
   if (a && (!a.confirmText || confirm(a.confirmText))) run(a.fn);
 });
 $('#home').onclick = e => { e.preventDefault(); go('home'); };
-window.addEventListener('hashchange', () => { scrollTo(0, 0); run(render); });
 run(async () => {
   if (token) try { user = await api('me'); } catch { logout(); }
   await render();
