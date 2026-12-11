@@ -312,21 +312,26 @@ const row = (title, body) => `<h3>${esc(title)}</h3>${body}`;
 const reviewCard = r => row(r.events.title, `${'★'.repeat(r.rating)} by ${esc(r.profiles.full_name)}<p>${esc(r.comment)}</p>`);
 const notifications = async () => '<h1>Notifications</h1>' + button('Mark all as read', act('notifications/read', 'POST')) +
   grid(await api('notifications'), n => `<p>${n.read ? '' : badge('new')} ${esc(n.message)}</p><small>${when(n.created_at)}</small>`);
+const profileCard = () => `<h1>My profile</h1><article><p>${esc(user.email)} ${badge(user.role)}</p>` +
+  form('profile', input('full_name', 'Full name', 'text', user.full_name), 'Save name',
+    async d => { await api('profile', 'PUT', d); user = await api('me'); await render(); }) + '</article>';
 const account = async () => {
-  const mine = user.role === 'admin' ? [] : await api('complaints');
-  const complaintEvents = user.role === 'admin' ? [] : await api('complaint-events');
-  return `<h1>My profile</h1><article><p>${esc(user.email)} ${badge(user.role)}</p>` + form('profile', input('full_name', 'Full name', 'text', user.full_name), 'Save name',
-    async d => { await api('profile', 'PUT', d); user = await api('me'); await render(); }) + '</article>' +
-    (user.role === 'admin' ? '' : '<h2>Complaints</h2>' + form('complain',
-      input('subject', 'Subject') + input('message', 'What happened?') +
+  let mine = [], complaintEvents = [], complaintsError = '', eventsError = '';
+  try { mine = await api('complaints'); } catch (e) { complaintsError = e.message; }
+  try { complaintEvents = await api('complaint-events'); } catch (e) { eventsError = e.message; }
+  return profileCard() + '<h2>Complaints</h2>' +
+    (complaintsError ? `<p class="err">Could not load complaints: ${esc(complaintsError)}</p>` :
+      grid(mine, c => row(c.subject, `${badge(c.status)}<p>${esc(c.message)}</p><p>Event: ${esc(c.events?.title || 'Not specified')}</p><p>${esc(c.response || '')}</p>`))) +
+    (eventsError ? `<p class="err">Could not load event choices: ${esc(eventsError)}</p>` : '') +
+    form('complain', input('subject', 'Subject') + input('message', 'What happened?') +
       select('event_id', 'Related event (optional)', [['', 'Not related to an event'], ...complaintEvents.map(e => [e.id, e.title])]),
       'Send complaint', async d => {
         d.event_id = d.event_id ? Number(d.event_id) : null;
         await act('complaints', 'POST', d)();
-      }) +
-    grid(mine, c => row(c.subject, `${badge(c.status)}<p>${esc(c.message)}</p><p>Event: ${esc(c.events?.title || 'Not specified')}</p><p>${esc(c.response || '')}</p>`)));
+      });
 };
 for (const r in roles) Object.assign(roles[r], {notifications, profile: account});
+roles.admin.profile = async () => profileCard();
 
 Object.assign(roles.attendee, {async reviews() {
   const d = await api('reviews');
