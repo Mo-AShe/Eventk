@@ -83,9 +83,10 @@ const visitor = {
   async event(id) {
     const e = find(await getEvents(), id);
     const canBook = !user || user.role === 'attendee';
+    const said = await api(`events/${e.id}/reviews`);
     return `<article>${e.image_url ? `<img src="${esc(e.image_url)}" alt="">` : ''}${dateStamp(e.starts_at)}<h1>${esc(e.title)}</h1>
       <p>${place(e)}<br>${esc(e.venues.address)}</p><p>${esc(e.description)}</p>${e.tickets.map(t => `<p><b>${esc(t.name)}</b>: ${t.price} (${t.quantity - t.sold} left)</p>`).join('')}
-      ${canBook ? button('Book now', () => { if (user) return go('book/' + id); after = 'book/' + id; go('login'); }) : ''}</article>`;
+      ${canBook ? button('Book now', () => { if (user) return go('book/' + id); after = 'book/' + id; go('login'); }) : ''}<h2>Reviews</h2>${said.map(r => `<p>${'★'.repeat(r.rating)} ${esc(r.profiles.full_name)}: ${esc(r.comment)}</p>`).join('') || '<p>No reviews yet.</p>'}</article>`;
   },
   async login() {
     const creds = input('email', 'Email', 'email') + input('password', 'Password', 'password', '', 'required minlength="8"');
@@ -195,6 +196,73 @@ const menus = {
   venue_manager: {home: 'Dashboard', venues: 'My venues', requests: 'Booking requests', schedule: 'Scheduled events', profile: 'Profile'},
   admin: {home: 'Dashboard', users: 'Users', events: 'Events', profile: 'Profile'}
 };
+const row = (title, body) => `<h3>${esc(title)}</h3>${body}`;
+const bars = (items) => { const max = Math.max(1, ...items.map(i => i[1])); return grid(items, ([k, v]) => row(k, `<progress max="${max}" value="${v}"></progress> ${v}`)); };
+const reviewCard = r => row(r.events.title, `${'★'.repeat(r.rating)} by ${esc(r.profiles.full_name)}<p>${esc(r.comment)}</p>`);
+const notifications = async () => '<h1>Notifications</h1>' + button('Mark all as read', act('notifications/read', 'POST')) +
+  grid(await api('notifications'), n => `<p>${n.read ? '' : badge('new')} ${esc(n.message)}</p><small>${when(n.created_at)}</small>`);
+const account = async () => {
+  const mine = user.role === 'admin' ? [] : await api('complaints');
+  return `<h1>My profile</h1><article><p>${esc(user.email)} ${badge(user.role)}</p>` + form('profile', input('full_name', 'Full name', 'text', user.full_name), 'Save name',
+    async d => { await api('profile', 'PUT', d); user = await api('me'); await render(); }) + '</article>' +
+    (user.role === 'admin' ? '' : '<h2>Complaints</h2>' + form('complain', input('subject', 'Subject') + input('message', 'What happened?'), 'Send complaint', d => act('complaints', 'POST', d)()) +
+    grid(mine, c => row(c.subject, `${badge(c.status)}<p>${esc(c.message)}</p>${esc(c.response)}`)));
+};
+for (const r in roles) Object.assign(roles[r], {notifications, profile: account});
+
+Object.assign(roles.attendee, {async reviews() {
+  const d = await api('reviews');
+  return '<h1>My reviews</h1>' + (d.eligible.length ? form('review', select('event_id', 'Event you attended', d.eligible) + select('rating', 'Rating', [5, 4, 3, 2, 1].map(n => [n, n + ' stars'])) +
+    input('comment', 'Comment', 'text', '', ''), 'Submit review', x => act('reviews', 'POST', x)()) : '<p>You can review an event after it ends.</p>') + grid(d.reviews, reviewCard);
+}});
+
+const finances = () => api('organizer/finance');
+Object.assign(roles.organizer, {
+  async tickets() { return '<h1>Tickets</h1>' + grid(await api('organizer/events'), e => row(e.title, e.tickets.map(t => `<p>${esc(t.name)}: ${t.price}, ${t.sold}/${t.quantity} sold</p>`).join('') + link('manage/' + e.id, 'Manage'))); },
+  async attendees() {
+    const list = await api('organizer/events'), people = await Promise.all(list.map(e => api(`organizer/events/${e.id}/attendees`)));
+    return '<h1>Attendees</h1>' + grid(list.map((e, i) => [e, people[i]]), ([e, p]) => row(e.title, p.map(r => `<p>${esc(r.profiles.full_name)} (${esc(r.profiles.email)}) × ${r.qty}</p>`).join('') || 'No attendees yet.'));
+  },
+  async requests() { return '<h1>Venue requests</h1>' + grid((await api('organizer/events')).filter(e => e.status !== 'draft'), e => row(e.title, `${esc(e.venues.name)} ${badge(e.venue_status)}`)); },
+  async finance() {
+    return '<h1>Finance and expenses</h1>' + grid(await finances(), e => row(e.title, `<p>Revenue ${e.revenue}, spent ${e.spent}, profit ${(e.revenue - e.spent).toFixed(2)}<br>Budget left ${(e.budget - e.spent).toFixed(2)}</p>
+      ${e.expenses.map(x => `<p>${esc(x.label)}: ${x.amount}</p>`).join('')}` +
+      form('b' + e.id, input('budget', 'Budget', 'number', e.budget, 'min="0" step="0.01" required'), 'Save budget', d => act(`organizer/events/${e.id}/budget`, 'PUT', d)()) +
+      form('x' + e.id, input('label', 'Expense') + input('amount', 'Amount', 'number', '', 'min="0.01" step="0.01" required'), 'Add expense', d => act(`organizer/events/${e.id}/expenses`, 'POST', d)())));
+  },
+  async analytics() { const l = await finances(); return '<h1>Analytics</h1><h2>Tickets sold</h2>' + bars(l.map(e => [e.title, e.sold])) + '<h2>Revenue</h2>' + bars(l.map(e => [e.title, e.revenue])); },
+  async reviews() { return '<h1>Reviews</h1>' + grid((await api('reviews')).reviews, reviewCard); }
+});
+
+roles.venue_manager.calendar = async () => {
+  const d = await api('manager');
+  return '<h1>Availability calendar</h1>' + grid(d.venues, v => row(v.name, `${badge(v.available ? 'approved' : 'rejected').replace(/>\w+</, v.available ? '>available<' : '>unavailable<')}` +
+    d.requests.filter(e => e.venue_id === v.id && e.venue_status === 'approved').map(e => `<p>${when(e.starts_at)} to ${when(e.ends_at)}: ${esc(e.title)}</p>`).join('') + link('venue/' + v.id, 'Change availability')));
+};
+
+const records = () => api('admin/records');
+Object.assign(roles.admin, {
+  async categories() { return '<h1>Categories</h1>' + form('cat', input('name', 'New category'), 'Add category', d => act('admin/categories', 'POST', d)()) + grid(opts.categories, c => row(c.name, '')); },
+  async venues() { return '<h1>Venue monitoring</h1>' + grid((await records()).venues, v => row(v.name, `${esc(v.city)}, capacity ${v.capacity}<br>Manager: ${esc(v.profiles.full_name)}`)); },
+  async bookings() { return '<h1>Bookings</h1>' + grid((await records()).bookings, b => row(b.tickets.events.title, `${esc(b.profiles.full_name)}: ${esc(b.tickets.name)} × ${b.qty} ${badge(b.status)}`)); },
+  async payments() { return '<h1>Virtual payments</h1>' + grid((await records()).bookings, b => row(b.tickets.events.title, `${esc(b.profiles.full_name)}: ${b.amount} ${badge(b.status)}<br>${when(b.created_at)}`)); },
+  async complaints() {
+    return '<h1>Complaints</h1>' + grid(await api('complaints'), c => row(c.subject, `${esc(c.profiles.full_name)} ${badge(c.status)}<p>${esc(c.message)}</p>${esc(c.response)}` +
+      (c.status === 'open' ? form('c' + c.id, input('response', 'Response'), 'Resolve', d => act('admin/complaints/' + c.id, 'PUT', d)()) : '')));
+  },
+  async reviews() { return '<h1>Reviews</h1>' + grid((await api('reviews')).reviews, r => reviewCard(r) + button('Delete review', act('admin/reviews/' + r.id, 'DELETE'), 'Delete this review?')); },
+  async reports() {
+    const totals = {};
+    (await records()).bookings.filter(b => b.status === 'confirmed').forEach(b => { const t = b.tickets.events.title; totals[t] = (totals[t] || 0) + b.amount; });
+    return '<h1>Reports</h1><h2>Virtual revenue by event</h2>' + bars(Object.entries(totals));
+  }
+});
+
+Object.assign(menus.attendee, {reviews: 'My reviews', notifications: 'Notifications'});
+menus.organizer = {home: 'Dashboard', events: 'My events', create: 'Create event', tickets: 'Tickets', attendees: 'Attendees', requests: 'Venue requests', finance: 'Finance', analytics: 'Analytics', reviews: 'Reviews', notifications: 'Notifications', profile: 'Profile'};
+menus.venue_manager = {home: 'Dashboard', venues: 'My venues', requests: 'Booking requests', calendar: 'Availability', schedule: 'Scheduled events', notifications: 'Notifications', profile: 'Profile'};
+menus.admin = {home: 'Dashboard', users: 'Users', events: 'Events', categories: 'Categories', venues: 'Venues', bookings: 'Bookings', payments: 'Payments', complaints: 'Complaints', reviews: 'Reviews', reports: 'Reports', notifications: 'Notifications', profile: 'Profile'};
+
 const logout = () => { token = user = cart = after = null; sessionStorage.removeItem('token'); };
 
 async function render() {
