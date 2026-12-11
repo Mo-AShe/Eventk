@@ -43,7 +43,7 @@ const chart = (title, items) => {
   ).join('');
   return `<section class="admin-chart"><h3>${esc(title)}</h3>${rows || '<p class="empty-state">No data available yet.</p>'}</section>`;
 };
-const adminStat = (label, value, note = '') => `<article class="admin-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</article>`;
+const statCard = (label, value, note = '', action = '') => `<article class="stat-card"><span>${esc(label)}</span><strong>${esc(value)}</strong>${note ? `<small>${esc(note)}</small>` : ''}${action}</article>`;
 const when = d => new Date(d).toLocaleString();
 const local = d => d ? new Date(new Date(d) - new Date(d).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '';
 const badge = s => `<span class="badge ${s}">${s}</span>`;
@@ -120,7 +120,9 @@ const visitor = {
     const creds = input('email', 'Email', 'email') + input('password', 'Password', 'password', '', 'required minlength="8"');
     return '<section class="auth-page"><h1>Welcome back</h1><article class="auth-card"><p>Log in to continue to your Eventk account.</p>' + form('login', creds, 'Log in', async d => {
       token = (await api('login', 'POST', d)).token; sessionStorage.setItem('token', token); user = await api('me');
-      const next = user.role === 'attendee' && after || 'home'; after = null; go(next);
+      const next = user.role === 'admin' ? 'home' : user.role === 'attendee' && after || 'home';
+      after = null;
+      go(next);
     }) + '</article></section>';
   },
   async register() {
@@ -177,8 +179,12 @@ const roles = {
     profile,
     async home() {
       const list = await api('organizer/events');
-      return '<h1>Dashboard</h1>' + grid([['Events', list.length], ['Tickets sold', list.reduce((n, e) => n + e.sold, 0)],
-        ['Revenue', list.reduce((n, e) => n + e.revenue, 0)]], ([k, v]) => `<h3>${v}</h3>${k}`);
+      return `<div class="page-heading"><div><p class="eyebrow">Organizer workspace</p><h1>Dashboard</h1></div></div>
+        <section class="stat-grid">
+          ${statCard('Events', list.length)}
+          ${statCard('Tickets sold', list.reduce((n, e) => n + e.sold, 0))}
+          ${statCard('Revenue', list.reduce((n, e) => n + e.revenue, 0).toFixed(2), 'Simulated payments')}
+        </section>`;
     },
     async events() { return '<h1>My events</h1>' + grid(await api('organizer/events'), e => `<h3>${esc(e.title)}</h3><p>${when(e.starts_at)}<br>${badge(e.status)}</p>${link('manage/' + e.id, 'Manage')}`); },
     async create() { return '<h1>Create event</h1>' + (opts.venues.length ? eventForm() : '<p>A venue manager must add a venue first.</p>'); },
@@ -197,8 +203,12 @@ const roles = {
     profile,
     async home() {
       const d = await api('manager');
-      return '<h1>Dashboard</h1>' + grid([['My venues', d.venues.length, 'venues'], ['Pending requests', d.requests.filter(e => e.venue_status === 'pending').length, 'requests']],
-        ([k, v, h]) => `<h3>${v}</h3>${link(h, k)}`);
+      const pending = d.requests.filter(e => e.venue_status === 'pending').length;
+      return `<div class="page-heading"><div><p class="eyebrow">Venue workspace</p><h1>Dashboard</h1></div></div>
+        <section class="stat-grid">
+          ${statCard('My venues', d.venues.length, 'Registered venues', link('venues', 'View venues'))}
+          ${statCard('Pending requests', pending, 'Awaiting your review', link('requests', 'Review requests'))}
+        </section>`;
     },
     async venues() { return '<h1>My venues</h1>' + grid((await api('manager')).venues, v => `<h3>${esc(v.name)}</h3><p>${esc(v.city)}, capacity ${v.capacity}</p>${link('venue/' + v.id, 'Details and availability')}`) + '<h2>Add a venue</h2>' + venueForm(); },
     async venue(id) { const v = find((await api('manager')).venues, id); return `<h1>${esc(v.name)}</h1>` + venueForm(v); },
@@ -212,23 +222,23 @@ const roles = {
     profile,
     async home() {
       const d = await api('admin/overview'), s = d.stats;
-      return `<div class="admin-page-heading"><div><p class="eyebrow">Platform overview</p><h1>Admin dashboard</h1></div><p>Live totals from Eventk records. Payments are simulated.</p></div>
-        <h2>Accounts</h2><section class="admin-stat-grid">
-          ${adminStat('Registered users', s.users)}${adminStat('Attendees', s.attendees)}
-          ${adminStat('Organizers', s.organizers)}${adminStat('Venue managers', s.venue_managers)}
+      return `<div class="page-heading"><div><p class="eyebrow">Platform overview</p><h1>Admin dashboard</h1></div><p>Live totals from Eventk records. Payments are simulated.</p></div>
+        <h2>Accounts</h2><section class="stat-grid">
+          ${statCard('Registered users', s.users)}${statCard('Attendees', s.attendees)}
+          ${statCard('Organizers', s.organizers)}${statCard('Venue managers', s.venue_managers)}
         </section>
-        <h2>Events</h2><section class="admin-stat-grid">
-          ${adminStat('Total events', s.events)}${adminStat('Pending approvals', s.pending_events)}
-          ${adminStat('Approved', s.approved_events)}${adminStat('Rejected', s.rejected_events)}
+        <h2>Events</h2><section class="stat-grid">
+          ${statCard('Total events', s.events)}${statCard('Pending approvals', s.pending_events)}
+          ${statCard('Approved', s.approved_events)}${statCard('Rejected', s.rejected_events)}
         </section>
-        <h2>Bookings & simulated payments</h2><section class="admin-stat-grid">
-          ${adminStat('Total bookings', s.bookings)}${adminStat('Successful payments', s.successful_payments)}
-          ${adminStat('Failed payments', s.failed_payments)}${adminStat('Simulated revenue', Number(s.virtual_revenue).toFixed(2), 'Successful simulated payments')}
+        <h2>Bookings & simulated payments</h2><section class="stat-grid">
+          ${statCard('Total bookings', s.bookings)}${statCard('Successful payments', s.successful_payments)}
+          ${statCard('Failed payments', s.failed_payments)}${statCard('Simulated revenue', Number(s.virtual_revenue).toFixed(2), 'Successful simulated payments')}
         </section>
         <h2>Recent platform activity</h2>${table(['Time', 'Activity', 'Details'], d.activity.map(a => [
           esc(when(a.created_at)), esc(a.type), esc(a.detail)
         ]), 'No activity has been recorded yet.')}
-        <h2>Platform trends</h2><div class="admin-chart-grid">
+        <h2>Platform trends</h2><div class="chart-grid">
           ${chart('User registrations by month', d.registration_trends)}
           ${chart('Events by category', d.events_by_category)}
           ${chart('Events by status', d.events_by_status)}
@@ -299,7 +309,6 @@ const menus = {
   admin: {home: 'Dashboard', users: 'Users', events: 'Events', profile: 'Profile'}
 };
 const row = (title, body) => `<h3>${esc(title)}</h3>${body}`;
-const bars = (items) => { const max = Math.max(1, ...items.map(i => i[1])); return grid(items, ([k, v]) => row(k, `<progress max="${max}" value="${v}"></progress> ${v}`)); };
 const reviewCard = r => row(r.events.title, `${'★'.repeat(r.rating)} by ${esc(r.profiles.full_name)}<p>${esc(r.comment)}</p>`);
 const notifications = async () => '<h1>Notifications</h1>' + button('Mark all as read', act('notifications/read', 'POST')) +
   grid(await api('notifications'), n => `<p>${n.read ? '' : badge('new')} ${esc(n.message)}</p><small>${when(n.created_at)}</small>`);
@@ -339,7 +348,12 @@ Object.assign(roles.organizer, {
       form('b' + e.id, input('budget', 'Budget', 'number', e.budget, 'min="0" step="0.01" required'), 'Save budget', d => act(`organizer/events/${e.id}/budget`, 'PUT', d)()) +
       form('x' + e.id, input('label', 'Expense') + input('amount', 'Amount', 'number', '', 'min="0.01" step="0.01" required'), 'Add expense', d => act(`organizer/events/${e.id}/expenses`, 'POST', d)())));
   },
-  async analytics() { const l = await finances(); return '<h1>Analytics</h1><h2>Tickets sold</h2>' + bars(l.map(e => [e.title, e.sold])) + '<h2>Revenue</h2>' + bars(l.map(e => [e.title, e.revenue])); },
+  async analytics() {
+    const data = await finances();
+    return '<h1>Analytics</h1><div class="chart-grid">' +
+      chart('Tickets sold', data.map(e => [e.title, e.sold])) +
+      chart('Revenue', data.map(e => [e.title, e.revenue])) + '</div>';
+  },
   async reviews() { return '<h1>Reviews</h1>' + grid((await api('reviews')).reviews, reviewCard); }
 });
 
@@ -427,7 +441,7 @@ Object.assign(roles.admin, {
   async reports() {
     const d = await api('admin/overview');
     return '<h1>Platform analytics</h1><p>Trends are calculated from registered users, submitted events, bookings and simulated payments.</p>' +
-      `<div class="admin-chart-grid">
+      `<div class="chart-grid">
         ${chart('User registrations by month', d.registration_trends)}
         ${chart('Events by category', d.events_by_category)}
         ${chart('Events by status', d.events_by_status)}
@@ -453,15 +467,23 @@ async function render() {
   const id = new URLSearchParams(location.search).get('id');
   if (!Object.hasOwn(pages, name)) name = 'home';
   forms = {}; acts = {};
-  opts = await api('options');
-  const html = await pages[name](id);
-  if (n !== seq) return;
   document.body.classList.toggle('admin-mode', who === 'admin');
   $('#nav').innerHTML = Object.entries(menus[who])
     .filter(([h]) => !(who === 'visitor' && name === 'login' && h === 'register'))
     .map(([h, t]) => `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
     (user ? button('Log out', () => { logout(); go('home'); }) : '');
-  $('#main').innerHTML = html;
+  $('#main').innerHTML = '<p class="empty-state" role="status">Loading page…</p>';
+  try {
+    opts = await api('options');
+    if (n !== seq) return;
+    const html = await pages[name](id);
+    if (n !== seq) return;
+    $('#main').innerHTML = html;
+  } catch (e) {
+    if (n !== seq) return;
+    $('#main').innerHTML = `<section class="page-error"><h1>Page unavailable</h1><p>${esc(e.message)}</p>${button('Retry', render)}</section>`;
+    throw e;
+  }
 }
 document.addEventListener('submit', async e => {
   e.preventDefault();
