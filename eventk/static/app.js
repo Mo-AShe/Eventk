@@ -92,13 +92,18 @@ const visitor = {
   },
   async login() {
     const creds = input('email', 'Email', 'email') + input('password', 'Password', 'password', '', 'required minlength="8"');
-    return '<h1>Log in or register</h1><div class="grid"><article><h2>Log in</h2>' + form('login', creds, 'Log in', async d => {
+    return '<section class="auth-page"><h1>Welcome back</h1><article class="auth-card"><p>Log in to continue to your Eventk account.</p>' + form('login', creds, 'Log in', async d => {
       token = (await api('login', 'POST', d)).token; sessionStorage.setItem('token', token); user = await api('me');
       const next = user.role === 'attendee' && after || 'home'; after = null; go(next);
-    }) + '</article><article><h2>Create account</h2>' + form('reg', input('full_name', 'Full name') + creds +
+    }) + '<p class="auth-switch">New to Eventk? ' + link('register', 'Create an account', 'auth-link') + '</p></article></section>';
+  },
+  async register() {
+    const creds = input('email', 'Email', 'email') + input('password', 'Password', 'password', '', 'required minlength="8"');
+    return '<section class="auth-page"><h1>Create your account</h1><article class="auth-card"><p>Join Eventk to discover and manage events.</p>' +
+      form('reg', input('full_name', 'Full name') + creds +
       select('role', 'I am an', [['attendee', 'Attendee'], ['organizer', 'Organizer'], ['venue_manager', 'Venue manager']]), 'Register', async d => {
-        await api('register', 'POST', d); alert('Account created. Confirm your email if asked, then log in.'); await render();
-      }) + '</article></div>';
+        await api('register', 'POST', d); alert('Account created. Confirm your email if asked, then log in.'); go('login');
+      }) + '<p class="auth-switch">Already have an account? ' + link('login', 'Log in', 'auth-link') + '</p></article></section>';
   }
 };
 
@@ -192,7 +197,7 @@ const roles = {
 };
 
 const menus = {
-  visitor: {home: 'Home', explore: 'Explore', categories: 'Categories', about: 'About', login: 'Log in'},
+  visitor: {home: 'Home', explore: 'Explore', categories: 'Categories', about: 'About', login: 'Log in', register: 'Create account'},
   attendee: {home: 'Home', explore: 'Explore events', bookings: 'My bookings', tickets: 'My tickets', profile: 'My profile'},
   organizer: {home: 'Dashboard', events: 'My events', create: 'Create event', profile: 'Profile'},
   venue_manager: {home: 'Dashboard', venues: 'My venues', requests: 'Booking requests', schedule: 'Scheduled events', profile: 'Profile'},

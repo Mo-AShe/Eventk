@@ -160,6 +160,34 @@ main {
   font-weight: 650;
 }
 
+.auth-page {
+  width: min(100%, 560px);
+  margin: clamp(1rem, 5vw, 3.5rem) auto;
+}
+
+.auth-page > h1 {
+  margin-bottom: 1rem;
+}
+
+article.auth-card {
+  border-top: 3px solid var(--gold);
+  padding: clamp(1.25rem, 4vw, 2rem);
+}
+
+.auth-card form {
+  width: 100%;
+  margin: 1.25rem 0;
+}
+
+.auth-switch {
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+}
+
+.auth-link {
+  font-weight: 700;
+}
+
 .hero {
   position: relative;
   isolation: isolate;
