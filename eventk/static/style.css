@@ -97,7 +97,8 @@ header {
   justify-content: space-between;
   gap: .75rem 2rem;
   padding: .8rem max(1.25rem, calc((100% - 1200px) / 2));
-  background: rgb(23 40 79 / 97%);
+  background:
+    linear-gradient(90deg, rgb(20 50 105 / 98%), rgb(23 61 116 / 98%) 72%, rgb(20 91 125 / 98%));
   box-shadow: 0 6px 20px rgb(18 27 44 / 13%);
   color: #fff;
   backdrop-filter: blur(12px);
@@ -177,6 +178,19 @@ main {
   background: var(--ink);
   color: #d7deec;
   font-size: .9rem;
+}
+
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 58px;
+}
+
+.footer-brand img {
+  display: block;
+  width: auto;
+  height: 58px;
+  object-fit: contain;
 }
 
 .site-footer strong {
@@ -660,6 +674,11 @@ progress::-moz-progress-bar {
     font-size: 15px;
   }
 
+  .footer-brand,
+  .footer-brand img {
+    height: 52px;
+  }
+
   nav {
     gap: .1rem;
   }
@@ -702,8 +721,8 @@ progress::-moz-progress-bar {
   gap: 1.6rem;
   padding: 1.5rem 1rem;
   background:
-    radial-gradient(circle at 15% 100%, rgb(26 179 166 / 16%), transparent 15rem),
-    #17284f;
+    radial-gradient(circle at 15% 100%, rgb(26 179 166 / 20%), transparent 15rem),
+    linear-gradient(180deg, #143569 0%, #173f73 100%);
   border-right: 1px solid rgb(255 255 255 / 8%);
   box-shadow: 12px 0 32px rgb(23 40 79 / 9%);
 }
