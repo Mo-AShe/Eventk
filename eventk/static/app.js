@@ -95,7 +95,7 @@ const visitor = {
     return '<section class="auth-page"><h1>Welcome back</h1><article class="auth-card"><p>Log in to continue to your Eventk account.</p>' + form('login', creds, 'Log in', async d => {
       token = (await api('login', 'POST', d)).token; sessionStorage.setItem('token', token); user = await api('me');
       const next = user.role === 'attendee' && after || 'home'; after = null; go(next);
-    }) + '<p class="auth-switch">New to Eventk? ' + link('register', 'Create an account', 'auth-link') + '</p></article></section>';
+    }) + '</article></section>';
   },
   async register() {
     const creds = input('email', 'Email', 'email') + input('password', 'Password', 'password', '', 'required minlength="8"');
@@ -282,7 +282,9 @@ async function render() {
   opts = await api('options');
   const html = await pages[name](id);
   if (n !== seq) return;
-  $('#nav').innerHTML = Object.entries(menus[who]).map(([h, t]) => `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
+  $('#nav').innerHTML = Object.entries(menus[who])
+    .filter(([h]) => !(who === 'visitor' && name === 'login' && h === 'register'))
+    .map(([h, t]) => `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
     (user ? button('Log out', () => { logout(); go('home'); }) : '');
   $('#main').innerHTML = html;
 }
