@@ -1,14 +1,16 @@
 :root {
   color-scheme: light;
-  --ink: #1d2942;
+  --ink: #17284f;
   --ink-soft: #34425e;
-  --gold: #f0b43c;
-  --gold-deep: #d99717;
-  --green: #18764d;
+  --gold: #ff7a3d;
+  --gold-deep: #e85b26;
+  --teal: #1ab3a6;
+  --blue: #1d66c5;
+  --green: #178a78;
   --red: #ad3344;
-  --bg: #f5f6f9;
+  --bg: #f4f7fb;
   --card: #fff;
-  --line: #e2e6ee;
+  --line: #dde5ef;
   --border: 1px solid var(--line);
   --muted: #68758b;
   --shadow: 0 12px 32px rgb(29 41 66 / 7%);
@@ -36,7 +38,8 @@ body {
   min-height: 100vh;
   margin: 0;
   background:
-    radial-gradient(ellipse at 92% 8%, rgb(240 180 60 / 9%), transparent 26rem),
+    radial-gradient(ellipse at 92% 8%, rgb(26 179 166 / 10%), transparent 26rem),
+    radial-gradient(ellipse at 4% 55%, rgb(29 102 197 / 7%), transparent 28rem),
     var(--bg);
   color: var(--ink);
   font: 16px/1.65 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -92,7 +95,7 @@ header {
   justify-content: space-between;
   gap: .75rem 2rem;
   padding: .8rem max(1.25rem, calc((100% - 1200px) / 2));
-  background: rgb(29 41 66 / 97%);
+  background: rgb(23 40 79 / 97%);
   box-shadow: 0 6px 20px rgb(18 27 44 / 13%);
   color: #fff;
   backdrop-filter: blur(12px);
@@ -100,15 +103,29 @@ header {
 
 header > a {
   flex: 0 0 auto;
-  color: var(--gold);
-  font-size: 1.8rem;
-  font-weight: 800;
-  letter-spacing: -.045em;
   text-decoration: none;
 }
 
-header > a:hover {
-  color: #ffd579;
+header > a.brand {
+  display: inline-flex;
+  align-items: center;
+  height: 52px;
+  border-radius: 10px;
+  padding: 4px 7px 4px 4px;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 5px 18px rgb(8 18 44 / 18%);
+}
+
+.brand img {
+  display: block;
+  width: auto;
+  height: 44px;
+  object-fit: contain;
+}
+
+header > a.brand:hover {
+  background: #fff;
+  box-shadow: 0 7px 22px rgb(8 18 44 / 24%);
 }
 
 nav {
@@ -136,8 +153,9 @@ nav a:hover {
 }
 
 nav a[aria-current] {
-  background: var(--gold);
-  color: var(--ink);
+  background: linear-gradient(135deg, var(--gold), #ff9a5c);
+  color: #fff;
+  box-shadow: 0 5px 16px rgb(232 91 38 / 20%);
 }
 
 main {
@@ -204,7 +222,9 @@ article.auth-card {
   border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 24px;
   padding: clamp(2rem, 7vw, 5rem);
-  background: linear-gradient(120deg, #1d2942 0%, #293958 68%, #354565 100%);
+  background:
+    linear-gradient(120deg, rgb(23 40 79 / 96%), rgb(29 102 197 / 82%) 68%, rgb(26 179 166 / 78%)),
+    var(--ink);
   box-shadow: 0 24px 55px rgb(29 41 66 / 19%);
   color: #fff;
 }
@@ -218,7 +238,7 @@ article.auth-card {
   aspect-ratio: 1;
   border: 1px solid rgb(255 255 255 / 12%);
   border-radius: 50%;
-  background: radial-gradient(circle, rgb(240 180 60 / 25%), rgb(240 180 60 / 4%) 62%, transparent 63%);
+  background: radial-gradient(circle, rgb(255 122 61 / 28%), rgb(255 122 61 / 5%) 62%, transparent 63%);
   content: "";
 }
 
@@ -247,7 +267,7 @@ article {
   min-width: 0;
   overflow-wrap: anywhere;
   border: var(--border);
-  border-top: 3px solid var(--gold);
+  border-top: 3px solid var(--teal);
   border-radius: var(--radius-md);
   padding: clamp(1rem, 2.5vw, 1.4rem);
   background: var(--card);
@@ -546,6 +566,14 @@ progress::-moz-progress-bar {
   header {
     gap: .45rem 1rem;
     padding: .65rem 1rem;
+  }
+
+  header > a.brand {
+    height: 46px;
+  }
+
+  .brand img {
+    height: 38px;
   }
 
   nav {
