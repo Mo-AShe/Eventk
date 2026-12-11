@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-let token = sessionStorage.getItem('token'), user = null, opts, forms = {}, acts = {};
+let token = sessionStorage.getItem('token'), user = null, opts, forms = {}, acts = {}, adminFilters = {};
 const say = (text, err) => { $('#msg').textContent = text; $('#msg').className = err ? 'err' : ''; };
 
 async function api(path, method = 'GET', body) {
@@ -28,6 +28,22 @@ const input = (name, label, type = 'text', value = '', extra = 'required') =>
 const select = (name, label, list, value) => `<label>${label}<br><select name="${name}">` +
   list.map(([v, t]) => `<option value="${esc(v)}" ${v == value ? 'selected' : ''}>${esc(t)}</option>`).join('') + '</select></label>';
 const grid = (list, card) => list.length ? `<div class="grid">${list.map(x => `<article>${card(x)}</article>`).join('')}</div>` : '<p class="empty-state">Nothing here yet.</p>';
+const table = (headers, rows, empty = 'No records to display.') => rows.length
+  ? `<div class="tw"><table><thead><tr>${headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+  : `<p class="empty-state">${esc(empty)}</p>`;
+const filterForm = (id, fields) => form(id, fields, 'Apply filters', async values => {
+  adminFilters[id] = values;
+  await render();
+});
+const matches = (text, query) => !query || String(text ?? '').toLowerCase().includes(query.toLowerCase());
+const chart = (title, items) => {
+  const max = Math.max(1, ...items.map(item => Number(item[1]) || 0));
+  const rows = items.map(([name, value]) =>
+    `<div class="chart-row"><span>${esc(name)}</span><progress max="${max}" value="${Number(value) || 0}"></progress><b>${esc(value)}</b></div>`
+  ).join('');
+  return `<section class="admin-chart"><h3>${esc(title)}</h3>${rows || '<p class="empty-state">No data available yet.</p>'}</section>`;
+};
+const adminStat = (label, value, note = '') => `<article class="admin-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</article>`;
 const when = d => new Date(d).toLocaleString();
 const local = d => d ? new Date(new Date(d) - new Date(d).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '';
 const badge = s => `<span class="badge ${s}">${s}</span>`;
@@ -66,6 +82,16 @@ const venueForm = (v = {}) => form('v', input('name', 'Name', 'text', v.name) + 
   input('facilities', 'Facilities', 'text', v.facilities, '') + select('available', 'Availability', [['true', 'Available'], ['false', 'Unavailable']], String(v.available ?? true)),
   v.id ? 'Save venue' : 'Add venue', x => act('manager/venues' + (v.id ? '/' + v.id : ''), v.id ? 'PUT' : 'POST', x)());
 const decide = (base, e) => ['approved', 'rejected'].map(s => button(s === 'approved' ? 'Approve' : 'Reject', act(`${base}/${e.id}/${s}`, 'POST'), `Mark as ${s}?`)).join('');
+const adminDecide = e => button('Approve', async () => {
+  await api(`admin/events/${e.id}/approved`, 'POST', {});
+  await render();
+}, 'Approve this event?') + button('Reject', async () => {
+  const reason = prompt('Provide a reason for rejecting this event:');
+  if (reason === null) return;
+  if (reason.trim().length < 3) throw Error('Enter a rejection reason of at least 3 characters.');
+  await api(`admin/events/${e.id}/rejected`, 'POST', {reason: reason.trim()});
+  await render();
+}, 'Reject this event?');
 
 const visitor = {
   async home() {
@@ -180,18 +206,83 @@ const roles = {
   },
   admin: {
     profile,
-    async home() { return '<h1>Dashboard</h1>' + grid(Object.entries((await api('admin')).stats), ([k, v]) => `<h3>${v}</h3>${k}`); },
+    async home() {
+      const d = await api('admin/overview'), s = d.stats;
+      return `<div class="admin-page-heading"><div><p class="eyebrow">Platform overview</p><h1>Admin dashboard</h1></div><p>Live totals from Eventk records. Payments are simulated.</p></div>
+        <h2>Accounts</h2><section class="admin-stat-grid">
+          ${adminStat('Registered users', s.users)}${adminStat('Attendees', s.attendees)}
+          ${adminStat('Organizers', s.organizers)}${adminStat('Venue managers', s.venue_managers)}
+        </section>
+        <h2>Events</h2><section class="admin-stat-grid">
+          ${adminStat('Total events', s.events)}${adminStat('Pending approvals', s.pending_events)}
+          ${adminStat('Approved', s.approved_events)}${adminStat('Rejected', s.rejected_events)}
+        </section>
+        <h2>Bookings & simulated payments</h2><section class="admin-stat-grid">
+          ${adminStat('Total bookings', s.bookings)}${adminStat('Successful payments', s.successful_payments)}
+          ${adminStat('Failed payments', s.failed_payments)}${adminStat('Simulated revenue', Number(s.virtual_revenue).toFixed(2), 'Successful simulated payments')}
+        </section>
+        <h2>Recent platform activity</h2>${table(['Time', 'Activity', 'Details'], d.activity.map(a => [
+          esc(when(a.created_at)), esc(a.type), esc(a.detail)
+        ]), 'No activity has been recorded yet.')}
+        <h2>Platform trends</h2><div class="admin-chart-grid">
+          ${chart('User registrations by month', d.registration_trends)}
+          ${chart('Events by category', d.events_by_category)}
+          ${chart('Events by status', d.events_by_status)}
+          ${chart('Bookings by month', d.bookings_over_time)}
+          ${chart('Simulated revenue by month', d.revenue_over_time)}
+          ${chart('Most popular events · tickets sold', d.popular_events)}
+          ${chart('Organizer activity · events', d.organizer_activity)}
+        </div>`;
+    },
     async users() {
-      return '<h1>User management</h1>' + grid((await api('admin')).users, u => `<h3>${esc(u.full_name)}</h3><p>${esc(u.email)}</p>` + (u.id === user.id ? 'Your account' :
-        form('u' + u.id, select('role', 'Role', ['attendee', 'organizer', 'venue_manager', 'admin'].map(r => [r, r]), u.role) +
-          select('active', 'Account', [['true', 'Active'], ['false', 'Disabled']], String(u.active)), 'Save user',
-          async x => { if (confirm('Change this account?')) await act('admin/users/' + u.id, 'PUT', x)(); })));
+      const all = await api('admin/users'), f = adminFilters.users || {};
+      const list = all.filter(u => matches(`${u.full_name} ${u.email}`, f.q) &&
+        (!f.role || u.role === f.role) && (!f.active || String(u.active) === f.active));
+      const fields = input('q', 'Name or email', 'search', f.q, '') +
+        select('role', 'Role', [['', 'All roles'], ...['attendee', 'organizer', 'venue_manager', 'admin'].map(r => [r, r])], f.role) +
+        select('active', 'Account status', [['', 'All statuses'], ['true', 'Active'], ['false', 'Deactivated']], f.active);
+      return '<h1>User management</h1>' + filterForm('users', fields) +
+        table(['User', 'Role', 'Account', 'Registered', 'Details & activity', 'Management'], list.map(u => {
+          const activity = u.activity.length
+            ? `<ul>${u.activity.map(a => `<li>${esc(when(a.created_at))}: ${esc(a.detail)}</li>`).join('')}</ul>`
+            : '<p>No recent activity.</p>';
+          const detail = `<details><summary>View details</summary><p>Email: ${esc(u.email)}</p><p>Registered: ${esc(when(u.created_at))}</p><p>Current role: ${esc(u.role)}</p><p>Account: ${u.active ? 'Active' : 'Deactivated'}</p><h4>Recent activity</h4>${activity}</details>`;
+          const management = u.id === user.id ? '<span class="muted">Your account · protected</span>' :
+            form('u' + u.id, select('role', 'Role', ['attendee', 'organizer', 'venue_manager', 'admin'].map(r => [r, r]), u.role) +
+              select('active', 'Account', [['true', 'Active'], ['false', 'Deactivated']], String(u.active)), 'Save user', async x => {
+                if (confirm(`Update ${u.full_name}'s role or account status?`)) await act('admin/users/' + u.id, 'PUT', x)();
+              });
+          return [esc(u.full_name), badge(u.role), badge(u.active ? 'active' : 'inactive'), esc(when(u.created_at)), detail, management];
+        }), 'No users match these filters.');
     },
     async events() {
-      const list = (await api('admin')).events;
-      const card = e => `<h3>${esc(e.title)}</h3><p>${esc(e.description)}<br>${esc(e.venues.name)}, ${when(e.starts_at)}<br>Venue: ${badge(e.venue_status)} Event: ${badge(e.status)}</p>`;
-      return '<h1>Pending events</h1>' + grid(list.filter(e => e.status === 'pending'), e => card(e) + decide('admin/events', e)) +
-        '<h2>Published events</h2>' + grid(list.filter(e => e.status === 'approved'), card);
+      const all = await api('admin/events'), f = adminFilters.events || {};
+      const list = all.filter(e => matches(`${e.title} ${e.description} ${e.profiles?.full_name} ${e.profiles?.email}`, f.q) &&
+        (!f.status || e.status === f.status));
+      const fields = input('q', 'Search title, organizer or description', 'search', f.q, '') +
+        select('status', 'Event status', [['', 'All submitted events'], ['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected']], f.status);
+      return '<h1>Event moderation</h1><p>Submitted events include pending, approved and rejected records.</p>' + filterForm('events', fields) +
+        table(['Event', 'Organizer', 'Schedule & venue', 'Status', 'Review & history', 'Action'], list.map(e => {
+          const organizer = e.profiles || {}, venue = e.venues || {}, category = e.categories || {};
+          const tickets = (e.tickets || []).map(t => `<li>${esc(t.name)} · ${esc(t.price)} · ${esc(t.sold)}/${esc(t.quantity)} sold</li>`).join('');
+          const detail = `<details><summary>Full event details</summary><p>${esc(e.description)}</p><p>Category: ${esc(category.name || 'Uncategorized')}</p><p>Address: ${esc(venue.address || '')}, capacity ${esc(venue.capacity ?? '')}</p><p>Venue approval: ${badge(e.venue_status)}</p><p>Submitted: ${esc(when(e.created_at))}</p>${e.rejection_reason ? `<p>Rejection reason: ${esc(e.rejection_reason)}</p>` : ''}<h4>Ticket types</h4><ul>${tickets || '<li>No ticket types recorded.</li>'}</ul><p class="muted">Status history is not stored by the current database schema.</p></details>`;
+          let action = '<span class="muted">No moderation action</span>';
+          if (e.status === 'pending') action = adminDecide(e);
+          else if (e.status === 'rejected') action = button('Approve event', async () => {
+            await api(`admin/events/${e.id}`, 'PUT', {status: 'approved', reason: ''});
+            await render();
+          }, 'Approve this previously rejected event?');
+          else if (e.status === 'approved') action = button('Reject event', async () => {
+            const reason = prompt('Provide a reason for rejecting this event:');
+            if (reason === null) return;
+            if (reason.trim().length < 3) throw Error('Enter a rejection reason of at least 3 characters.');
+            await api(`admin/events/${e.id}`, 'PUT', {status: 'rejected', reason: reason.trim()});
+            await render();
+          }, 'Change the status of this approved event?');
+          return [esc(e.title), `${esc(organizer.full_name || 'Unknown organizer')}<br>${esc(organizer.email || '')}`,
+            `${esc(when(e.starts_at))}<br>${esc(venue.name || 'Unknown venue')} · ${esc(venue.city || '')}`,
+            `${badge(e.status)}<br>${badge(e.venue_status)}`, detail, action];
+        }), 'No events match these filters.');
     }
   }
 };
@@ -210,10 +301,17 @@ const notifications = async () => '<h1>Notifications</h1>' + button('Mark all as
   grid(await api('notifications'), n => `<p>${n.read ? '' : badge('new')} ${esc(n.message)}</p><small>${when(n.created_at)}</small>`);
 const account = async () => {
   const mine = user.role === 'admin' ? [] : await api('complaints');
+  const complaintEvents = user.role === 'admin' ? [] : await api('complaint-events');
   return `<h1>My profile</h1><article><p>${esc(user.email)} ${badge(user.role)}</p>` + form('profile', input('full_name', 'Full name', 'text', user.full_name), 'Save name',
     async d => { await api('profile', 'PUT', d); user = await api('me'); await render(); }) + '</article>' +
-    (user.role === 'admin' ? '' : '<h2>Complaints</h2>' + form('complain', input('subject', 'Subject') + input('message', 'What happened?'), 'Send complaint', d => act('complaints', 'POST', d)()) +
-    grid(mine, c => row(c.subject, `${badge(c.status)}<p>${esc(c.message)}</p>${esc(c.response)}`)));
+    (user.role === 'admin' ? '' : '<h2>Complaints</h2>' + form('complain',
+      input('subject', 'Subject') + input('message', 'What happened?') +
+      select('event_id', 'Related event (optional)', [['', 'Not related to an event'], ...complaintEvents.map(e => [e.id, e.title])]),
+      'Send complaint', async d => {
+        d.event_id = d.event_id ? Number(d.event_id) : null;
+        await act('complaints', 'POST', d)();
+      }) +
+    grid(mine, c => row(c.subject, `${badge(c.status)}<p>${esc(c.message)}</p><p>Event: ${esc(c.events?.title || 'Not specified')}</p><p>${esc(c.response || '')}</p>`)));
 };
 for (const r in roles) Object.assign(roles[r], {notifications, profile: account});
 
@@ -248,27 +346,99 @@ roles.venue_manager.calendar = async () => {
 };
 
 const records = () => api('admin/records');
+const paymentFor = booking => Array.isArray(booking.payments) ? booking.payments[0] : booking.payments;
 Object.assign(roles.admin, {
   async categories() { return '<h1>Categories</h1>' + form('cat', input('name', 'New category'), 'Add category', d => act('admin/categories', 'POST', d)()) + grid(opts.categories, c => row(c.name, '')); },
-  async venues() { return '<h1>Venue monitoring</h1>' + grid((await records()).venues, v => row(v.name, `${esc(v.city)}, capacity ${v.capacity}<br>Manager: ${esc(v.profiles.full_name)}`)); },
-  async bookings() { return '<h1>Bookings</h1>' + grid((await records()).bookings, b => row(b.tickets.events.title, `${esc(b.profiles.full_name)}: ${esc(b.tickets.name)} × ${b.qty} ${badge(b.status)}`)); },
-  async payments() { return '<h1>Virtual payments</h1>' + grid((await records()).bookings, b => row(b.tickets.events.title, `${esc(b.profiles.full_name)}: ${b.amount} ${badge(b.status)}<br>${when(b.created_at)}`)); },
+  async venues() {
+    const [data, events] = await Promise.all([records(), api('admin/events')]), f = adminFilters.venues || {};
+    const list = data.venues.filter(v => matches(`${v.name} ${v.city} ${v.address} ${v.profiles?.full_name} ${v.profiles?.email}`, f.q) &&
+      (!f.available || String(v.available) === f.available));
+    const fields = input('q', 'Search venue or manager', 'search', f.q, '') +
+      select('available', 'Availability', [['', 'All venues'], ['true', 'Available'], ['false', 'Unavailable']], f.available);
+    return '<h1>Venue management</h1><p>Venue approval is represented through event-level venue requests in the current workflow.</p>' +
+      filterForm('venues', fields) + table(['Venue', 'Manager', 'Capacity & facilities', 'Availability', 'Registration & activity'], list.map(v => {
+        const related = events.filter(e => e.venue_id === v.id);
+        const activity = related.length ? `<ul>${related.map(e => `<li>${esc(e.title)} · ${badge(e.venue_status)} · ${esc(when(e.created_at))}</li>`).join('')}</ul>` : '<p>No event requests.</p>';
+        return [`${esc(v.name)}<br>${esc(v.address)}, ${esc(v.city)}`,
+          `${esc(v.profiles?.full_name || 'Unknown manager')}<br>${esc(v.profiles?.email || '')}`,
+          `${esc(v.capacity)} seats<br>${esc(v.facilities || 'No facilities listed')}`,
+          badge(v.available ? 'available' : 'unavailable'),
+          `<details><summary>View activity</summary><p>Registered ${esc(when(v.created_at))}</p>${activity}</details>`];
+      }), 'No venues match these filters.');
+  },
+  async bookings() {
+    const data = (await records()).bookings, f = adminFilters.bookings || {};
+    const list = data.filter(b => matches(`${b.profiles?.full_name} ${b.profiles?.email} ${b.tickets?.events?.title} ${b.tickets?.name}`, f.q) &&
+      (!f.status || b.status === f.status));
+    const fields = input('q', 'Search attendee, event or ticket', 'search', f.q, '') +
+      select('status', 'Booking status', [['', 'All statuses'], ['confirmed', 'Confirmed'], ['failed', 'Failed']], f.status);
+    return '<h1>Booking monitoring</h1>' + filterForm('bookings', fields) +
+      table(['Event & ticket', 'Attendee', 'Quantity', 'Booking status', 'Simulated payment', 'Booked'], list.map(b => {
+        const payment = paymentFor(b);
+        return [`${esc(b.tickets?.events?.title || 'Unknown event')}<br>${esc(b.tickets?.name || 'Unknown ticket')}`,
+          `${esc(b.profiles?.full_name || 'Unknown attendee')}<br>${esc(b.profiles?.email || '')}`,
+          esc(b.qty), badge(b.status),
+          payment ? `${badge(payment.status)}<br>${esc(payment.amount)} (simulated)` : '<span class="muted">No payment record</span>',
+          esc(when(b.created_at))];
+      }), 'No bookings match these filters.');
+  },
+  async payments() {
+    const data = (await records()).bookings, f = adminFilters.payments || {};
+    const list = data.filter(b => {
+      const payment = paymentFor(b);
+      return matches(`${b.profiles?.full_name} ${b.profiles?.email} ${b.tickets?.events?.title}`, f.q) &&
+        (!f.status || payment?.status === f.status);
+    });
+    const fields = input('q', 'Search attendee or event', 'search', f.q, '') +
+      select('status', 'Payment status', [['', 'All statuses'], ['success', 'Successful'], ['failed', 'Failed']], f.status);
+    return '<h1>Simulated payment monitoring</h1><p>No real payment provider or financial details are connected.</p>' + filterForm('payments', fields) +
+      table(['Event', 'Attendee', 'Amount', 'Payment status', 'Booking status', 'Date'], list.map(b => {
+        const payment = paymentFor(b);
+        return [esc(b.tickets?.events?.title || 'Unknown event'),
+          `${esc(b.profiles?.full_name || 'Unknown attendee')}<br>${esc(b.profiles?.email || '')}`,
+          payment ? esc(payment.amount) : '—', payment ? badge(payment.status) : '<span class="muted">No payment record</span>',
+          badge(b.status), esc(when(payment?.created_at || b.created_at))];
+      }), 'No payments match these filters.');
+  },
   async complaints() {
-    return '<h1>Complaints</h1>' + grid(await api('complaints'), c => row(c.subject, `${esc(c.profiles.full_name)} ${badge(c.status)}<p>${esc(c.message)}</p>${esc(c.response)}` +
-      (c.status === 'open' ? form('c' + c.id, input('response', 'Response'), 'Resolve', d => act('admin/complaints/' + c.id, 'PUT', d)()) : '')));
+    const data = await api('admin/complaints'), f = adminFilters.complaints || {};
+    const list = data.filter(c => matches(`${c.subject} ${c.message} ${c.profiles?.full_name} ${c.profiles?.email} ${c.events?.title}`, f.q) &&
+      (!f.status || c.status === f.status));
+    const fields = input('q', 'Search complaint, user or event', 'search', f.q, '') +
+      select('status', 'Status', [['', 'All complaints'], ['open', 'Unresolved'], ['resolved', 'Resolved']], f.status);
+    return '<h1>Complaints management</h1>' + filterForm('complaints', fields) +
+      table(['Complaint', 'Reporter & related event', 'Status', 'Submitted', 'Details & response', 'Resolution'], list.map(c => {
+        const details = `<details><summary>View complaint</summary><p>${esc(c.message)}</p><p>Related event: ${esc(c.events?.title || 'Not specified')}</p><p>Administrative response: ${esc(c.response || 'No response yet')}</p></details>`;
+        const resolution = form('c' + c.id,
+          `<label>Administrative response<br><textarea name="response" required minlength="2" maxlength="2000">${esc(c.response || '')}</textarea></label>` +
+          select('status', 'Status', [['open', 'Unresolved'], ['resolved', 'Resolved']], c.status),
+          'Save resolution', async d => {
+            if (confirm(`Save this complaint as ${d.status}?`)) await act('admin/complaints/' + c.id, 'PUT', d)();
+          });
+        return [esc(c.subject), `${esc(c.profiles?.full_name || 'Unknown user')}<br>${esc(c.profiles?.email || '')}`,
+          badge(c.status), esc(when(c.created_at)), details, resolution];
+      }), 'No complaints match these filters.');
   },
   async reviews() { return '<h1>Reviews</h1>' + grid((await api('reviews')).reviews, r => reviewCard(r) + button('Delete review', act('admin/reviews/' + r.id, 'DELETE'), 'Delete this review?')); },
   async reports() {
-    const totals = {};
-    (await records()).bookings.filter(b => b.status === 'confirmed').forEach(b => { const t = b.tickets.events.title; totals[t] = (totals[t] || 0) + b.amount; });
-    return '<h1>Reports</h1><h2>Virtual revenue by event</h2>' + bars(Object.entries(totals));
+    const d = await api('admin/overview');
+    return '<h1>Platform analytics</h1><p>Trends are calculated from registered users, submitted events, bookings and simulated payments.</p>' +
+      `<div class="admin-chart-grid">
+        ${chart('User registrations by month', d.registration_trends)}
+        ${chart('Events by category', d.events_by_category)}
+        ${chart('Events by status', d.events_by_status)}
+        ${chart('Bookings over time', d.bookings_over_time)}
+        ${chart('Simulated revenue over time', d.revenue_over_time)}
+        ${chart('Most popular events · tickets sold', d.popular_events)}
+        ${chart('Organizer activity · events', d.organizer_activity)}
+      </div>`;
   }
 });
 
 Object.assign(menus.attendee, {reviews: 'My reviews', notifications: 'Notifications'});
 menus.organizer = {home: 'Dashboard', events: 'My events', create: 'Create event', tickets: 'Tickets', attendees: 'Attendees', requests: 'Venue requests', finance: 'Finance', analytics: 'Analytics', reviews: 'Reviews', notifications: 'Notifications', profile: 'Profile'};
 menus.venue_manager = {home: 'Dashboard', venues: 'My venues', requests: 'Booking requests', calendar: 'Availability', schedule: 'Scheduled events', notifications: 'Notifications', profile: 'Profile'};
-menus.admin = {home: 'Dashboard', users: 'Users', events: 'Events', categories: 'Categories', venues: 'Venues', bookings: 'Bookings', payments: 'Payments', complaints: 'Complaints', reviews: 'Reviews', reports: 'Reports', notifications: 'Notifications', profile: 'Profile'};
+menus.admin = {home: 'Dashboard', users: 'Users', events: 'Events', bookings: 'Bookings', payments: 'Payments', venues: 'Venues', complaints: 'Complaints', reports: 'Analytics', categories: 'Categories', reviews: 'Reviews', notifications: 'Notifications', profile: 'Profile'};
 
 const logout = () => { token = user = cart = after = null; sessionStorage.removeItem('token'); sessionStorage.removeItem('state'); };
 
@@ -282,6 +452,7 @@ async function render() {
   opts = await api('options');
   const html = await pages[name](id);
   if (n !== seq) return;
+  document.body.classList.toggle('admin-mode', who === 'admin');
   $('#nav').innerHTML = Object.entries(menus[who])
     .filter(([h]) => !(who === 'visitor' && name === 'login' && h === 'register'))
     .map(([h, t]) => `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +

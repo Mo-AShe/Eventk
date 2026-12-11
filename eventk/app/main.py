@@ -1,4 +1,5 @@
 import os
+from collections import Counter
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, Header, HTTPException, Request
@@ -217,21 +218,199 @@ def venue_decision(id: int, decision: str, u=Depends(role("venue_manager"))):
 @app.get("/api/admin")
 def admin(u=Depends(role("admin"))):
     users = db.table("profiles").select("*").order("created_at").execute().data
-    evs = db.table("events").select("*, venues(name)").neq("status", "draft").execute().data
+    evs = db.table("events").select(
+        "*, venues(name,city), categories(name), profiles(full_name,email)"
+    ).neq("status", "draft").execute().data
     paid = db.table("payments").select("amount").eq("status", "success").execute().data
     return {"users": users, "events": evs, "stats": {"Users": len(users),
         "Published events": sum(e["status"] == "approved" for e in evs),
         "Paid bookings": len(paid), "Virtual revenue": round(sum(p["amount"] for p in paid), 2)}}
 
+@app.get("/api/admin/users")
+def admin_users(u=Depends(role("admin"))):
+    users = db.table("profiles").select(
+        "id,full_name,email,role,active,created_at"
+    ).order("created_at", desc=True).execute().data
+    events = db.table("events").select(
+        "organizer_id,title,status,created_at"
+    ).neq("status", "draft").execute().data
+    bookings = db.table("bookings").select(
+        "user_id,status,created_at,tickets(events(title))"
+    ).order("created_at", desc=True).execute().data
+    venues = db.table("venues").select(
+        "manager_id,name,created_at"
+    ).execute().data
+    complaints = db.table("complaints").select(
+        "user_id,subject,status,created_at"
+    ).execute().data
+
+    activity = {}
+    for event in events:
+        activity.setdefault(event["organizer_id"], []).append({
+            "created_at": event["created_at"],
+            "detail": f'Organized {event["title"]} · {event["status"]}'
+        })
+    for booking in bookings:
+        event = (booking.get("tickets") or {}).get("events") or {}
+        activity.setdefault(booking["user_id"], []).append({
+            "created_at": booking["created_at"],
+            "detail": f'Booked {event.get("title", "an event")} · {booking["status"]}'
+        })
+    for venue in venues:
+        activity.setdefault(venue["manager_id"], []).append({
+            "created_at": venue["created_at"],
+            "detail": f'Registered venue {venue["name"]}'
+        })
+    for complaint in complaints:
+        activity.setdefault(complaint["user_id"], []).append({
+            "created_at": complaint["created_at"],
+            "detail": f'Submitted complaint {complaint["subject"]} · {complaint["status"]}'
+        })
+    for user in users:
+        recent = sorted(
+            activity.get(user["id"], []),
+            key=lambda item: item["created_at"] or "",
+            reverse=True
+        )
+        user["activity"] = recent[:5]
+    return users
+
+@app.get("/api/admin/events")
+def admin_events(u=Depends(role("admin"))):
+    return db.table("events").select(
+        "*, categories(name), venues(name,city,address,capacity), "
+        "profiles(full_name,email), tickets(*)"
+    ).neq("status", "draft").order("created_at", desc=True).execute().data
+
+@app.get("/api/admin/overview")
+def admin_overview(u=Depends(role("admin"))):
+    users = db.table("profiles").select("id,full_name,role,created_at").execute().data
+    events = db.table("events").select("id,title,status,created_at,organizer_id,category_id,categories(name)").execute().data
+    bookings = db.table("bookings").select(
+        "id,qty,amount,status,created_at,tickets(name,event_id,events(title)),profiles(full_name)"
+    ).order("created_at", desc=True).execute().data
+    payments = db.table("payments").select("amount,status,created_at").execute().data
+    complaints = db.table("complaints").select("subject,status,created_at").execute().data
+
+    def by_month(rows, amount=False):
+        totals = Counter()
+        for row in rows:
+            created_at = row.get("created_at")
+            if created_at:
+                totals[created_at[:7]] += float(row.get("amount", 0)) if amount else 1
+        return [[month, round(value, 2) if amount else value] for month, value in sorted(totals.items())]
+
+    event_counts = Counter(e["status"] for e in events)
+    user_counts = Counter(user["role"] for user in users)
+    categories = Counter((e.get("categories") or {}).get("name") or "Uncategorized" for e in events)
+    popularity = Counter()
+    organizer_events = Counter()
+    event_names = {e["id"]: e["title"] for e in events}
+    organizer_names = {user["id"]: user["full_name"] for user in users}
+    for event in events:
+        organizer_events[event["organizer_id"]] += 1
+    tickets = db.table("tickets").select("event_id,sold").execute().data
+    for ticket in tickets:
+        popularity[ticket["event_id"]] += ticket["sold"]
+
+    activity = []
+    activity.extend({
+        "created_at": user["created_at"],
+        "type": "User registered",
+        "detail": f'{user["full_name"]} · {user["role"]}'
+    } for user in users)
+    activity.extend({
+        "created_at": event["created_at"],
+        "type": "Event submitted",
+        "detail": f'{event["title"]} · {event["status"]}'
+    } for event in events if event["status"] != "draft")
+    activity.extend({
+        "created_at": booking["created_at"],
+        "type": "Booking created",
+        "detail": f'{(booking.get("tickets") or {}).get("events", {}).get("title", "Event")} · {booking["status"]}'
+    } for booking in bookings)
+    activity.extend({
+        "created_at": complaint["created_at"],
+        "type": "Complaint submitted",
+        "detail": f'{complaint["subject"]} · {complaint["status"]}'
+    } for complaint in complaints)
+    activity.sort(key=lambda item: item["created_at"] or "", reverse=True)
+
+    return {
+        "stats": {
+            "users": len(users),
+            "attendees": user_counts["attendee"],
+            "organizers": user_counts["organizer"],
+            "venue_managers": user_counts["venue_manager"],
+            "events": len(events),
+            "pending_events": event_counts["pending"],
+            "approved_events": event_counts["approved"],
+            "rejected_events": event_counts["rejected"],
+            "bookings": len(bookings),
+            "successful_payments": sum(p["status"] == "success" for p in payments),
+            "failed_payments": sum(p["status"] == "failed" for p in payments),
+            "virtual_revenue": round(sum(float(p["amount"]) for p in payments if p["status"] == "success"), 2)
+        },
+        "activity": activity[:10],
+        "registration_trends": by_month(users),
+        "events_by_category": sorted(categories.items()),
+        "events_by_status": sorted(event_counts.items()),
+        "bookings_over_time": by_month(bookings),
+        "revenue_over_time": by_month([p for p in payments if p["status"] == "success"], amount=True),
+        "popular_events": sorted(
+            [[event_names[event_id], count] for event_id, count in popularity.items() if event_id in event_names],
+            key=lambda item: item[1], reverse=True
+        )[:10],
+        "organizer_activity": sorted(
+            [[organizer_names[organizer_id], count] for organizer_id, count in organizer_events.items()
+             if organizer_id in organizer_names and organizer_names[organizer_id]],
+            key=lambda item: item[1], reverse=True
+        )[:10]
+    }
+
+class EventDecision(BaseModel):
+    reason: str = Field("", max_length=1000)
+
 @app.post("/api/admin/events/{id}/{decision}")
-def admin_decision(id: int, decision: str, u=Depends(role("admin"))):
+def admin_decision(id: int, decision: str, d: EventDecision | None = None, u=Depends(role("admin"))):
     if decision not in ("approved", "rejected"):
         raise HTTPException(400, "Unknown decision")
-    query = db.table("events").update({"status": decision}).eq("id", id).eq("status", "pending")
+    reason = (d.reason if d else "").strip()
+    if decision == "rejected" and len(reason) < 3:
+        raise HTTPException(400, "A rejection reason is required")
+    query = db.table("events").update({
+        "status": decision,
+        "rejection_reason": reason if decision == "rejected" else None
+    }).eq("id", id).eq("status", "pending")
     if decision == "approved":
         query = query.eq("venue_status", "approved")
     if not query.execute().data:
         raise HTTPException(400, "The venue must approve first, and the event must be pending")
+    return {"ok": True}
+
+class EventModerationChange(BaseModel):
+    status: str = Field(pattern="^(approved|rejected)$")
+    reason: str = Field("", max_length=1000)
+
+@app.put("/api/admin/events/{id}")
+def change_event_status(id: int, d: EventModerationChange, u=Depends(role("admin"))):
+    reason = d.reason.strip()
+    if d.status == "rejected" and len(reason) < 3:
+        raise HTTPException(400, "A rejection reason is required")
+    event = db.table("events").select("status,venue_status").eq("id", id).execute().data
+    if not event:
+        raise HTTPException(404, "Event not found")
+    old = event[0]
+    if old["status"] == "draft":
+        raise HTTPException(400, "Draft events cannot be moderated")
+    if d.status == "approved" and old["venue_status"] != "approved":
+        raise HTTPException(400, "The venue must approve before the event can be approved")
+    rows = db.table("events").update({
+        "status": d.status,
+        "rejection_reason": reason if d.status == "rejected" else None
+    }).eq("id", id).eq("status", old["status"]).select("id").execute().data
+    if not rows:
+        raise HTTPException(409, "The event changed while it was being moderated")
     return {"ok": True}
 
 class UserChange(BaseModel):
@@ -242,7 +421,201 @@ class UserChange(BaseModel):
 def change_user(id: str, d: UserChange, u=Depends(role("admin"))):
     if id == u["id"]:
         raise HTTPException(400, "You cannot change your own account")
-    db.table("profiles").update(d.model_dump()).eq("id", id).execute()
+    existing = db.table("profiles").select("role,active").eq("id", id).execute().data
+    if not existing:
+        raise HTTPException(404, "User not found")
+    if existing[0]["role"] == "admin" and (d.role != "admin" or not d.active):
+        other_admins = db.table("profiles").select("id").eq("role", "admin")\
+            .eq("active", True).neq("id", id).execute().data
+        if not other_admins:
+            raise HTTPException(400, "At least one other active administrator must remain")
+    if not db.table("profiles").update(d.model_dump()).eq("id", id).select("id").execute().data:
+        raise HTTPException(404, "User not found")
     return {"ok": True}
+
+class Name(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+
+class Review(BaseModel):
+    event_id: int
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field("", max_length=2000)
+
+class Complaint(BaseModel):
+    subject: str = Field(min_length=3, max_length=160)
+    message: str = Field(min_length=5, max_length=5000)
+    event_id: int | None = None
+
+class Reply(BaseModel):
+    response: str = Field(min_length=2, max_length=2000)
+    status: str = Field("resolved", pattern="^(open|resolved)$")
+
+class Expense(BaseModel):
+    label: str = Field(min_length=2, max_length=160)
+    amount: float = Field(gt=0)
+
+class Budget(BaseModel):
+    budget: float = Field(ge=0)
+
+class Category(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+
+@app.put("/api/profile")
+def update_profile(d: Name, u=Depends(current_user)):
+    db.table("profiles").update(d.model_dump()).eq("id", u["id"]).execute()
+    return {"ok": True}
+
+@app.get("/api/notifications")
+def notifications(u=Depends(current_user)):
+    return db.table("notifications").select("*").eq("user_id", u["id"]).order("id", desc=True).execute().data
+
+@app.post("/api/notifications/read")
+def read_notifications(u=Depends(current_user)):
+    db.table("notifications").update({"read": True}).eq("user_id", u["id"]).execute()
+    return {"ok": True}
+
+@app.get("/api/events/{id}/reviews")
+def event_reviews(id: int):
+    return db.table("reviews").select("rating,comment,profiles(full_name)").eq("event_id", id).execute().data
+
+def complaint_events_for(u):
+    if u["role"] == "attendee":
+        rows = db.table("bookings").select(
+            "tickets!inner(event_id,events!inner(id,title))"
+        ).eq("user_id", u["id"]).execute().data
+        found = {}
+        for row in rows:
+            event = (row.get("tickets") or {}).get("events")
+            if event:
+                found[event["id"]] = {"id": event["id"], "title": event["title"]}
+        return list(found.values())
+    if u["role"] == "organizer":
+        return db.table("events").select("id,title").eq("organizer_id", u["id"]).order("title").execute().data
+    if u["role"] == "venue_manager":
+        rows = db.table("events").select(
+            "id,title,venues!inner(manager_id)"
+        ).eq("venues.manager_id", u["id"]).execute().data
+        return [{"id": event["id"], "title": event["title"]} for event in rows]
+    return []
+
+@app.get("/api/reviews")
+def reviews(u=Depends(current_user)):
+    query = db.table("reviews").select("*, events!inner(title,organizer_id), profiles(full_name)")
+    if u["role"] == "attendee":
+        query = query.eq("user_id", u["id"])
+    elif u["role"] == "organizer":
+        query = query.eq("events.organizer_id", u["id"])
+    elif u["role"] != "admin":
+        raise HTTPException(403, "You do not have permission")
+    rows = query.execute().data
+    eligible = {}
+    if u["role"] == "attendee":
+        reviewed = {row["event_id"] for row in rows}
+        bookings = db.table("bookings").select(
+            "tickets(events(id,title,ends_at))"
+        ).eq("user_id", u["id"]).eq("status", "confirmed").execute().data
+        for booking in bookings:
+            event = booking["tickets"]["events"]
+            if event["id"] not in reviewed and datetime.fromisoformat(event["ends_at"]) <= datetime.now(timezone.utc):
+                eligible[event["id"]] = event["title"]
+    return {"reviews": rows, "eligible": list(eligible.items())}
+
+@app.post("/api/reviews")
+def add_review(d: Review, u=Depends(role("attendee"))):
+    if d.event_id not in [event_id for event_id, _ in reviews(u)["eligible"]]:
+        raise HTTPException(400, "You can review an event once, after attending it")
+    db.table("reviews").insert({**d.model_dump(), "user_id": u["id"]}).execute()
+    return {"ok": True}
+
+@app.delete("/api/admin/reviews/{id}")
+def delete_review(id: int, u=Depends(role("admin"))):
+    rows = db.table("reviews").delete().eq("id", id).select("id").execute().data
+    if not rows:
+        raise HTTPException(404, "Review not found")
+    return {"ok": True}
+
+@app.get("/api/complaints")
+def complaints(u=Depends(current_user)):
+    query = db.table("complaints").select(
+        "*, profiles(full_name,email), events(title)"
+    ).order("created_at", desc=True)
+    if u["role"] != "admin":
+        query = query.eq("user_id", u["id"])
+    return query.execute().data
+
+@app.get("/api/admin/complaints")
+def admin_complaints(u=Depends(role("admin"))):
+    return db.table("complaints").select(
+        "*, profiles(full_name,email), events(title)"
+    ).order("created_at", desc=True).execute().data
+
+@app.get("/api/complaint-events")
+def complaint_events(u=Depends(current_user)):
+    return complaint_events_for(u)
+
+@app.post("/api/complaints")
+def add_complaint(d: Complaint, u=Depends(current_user)):
+    if d.event_id is not None and d.event_id not in {event["id"] for event in complaint_events_for(u)}:
+        raise HTTPException(403, "You cannot associate a complaint with that event")
+    db.table("complaints").insert({**d.model_dump(), "user_id": u["id"]}).execute()
+    return {"ok": True}
+
+@app.put("/api/admin/complaints/{id}")
+def update_complaint(id: int, d: Reply, u=Depends(role("admin"))):
+    response = d.response.strip()
+    if len(response) < 2:
+        raise HTTPException(400, "A response is required")
+    rows = db.table("complaints").update({
+        "response": response,
+        "status": d.status
+    }).eq("id", id).select("user_id,subject").execute().data
+    if not rows:
+        raise HTTPException(404, "Complaint not found")
+    db.table("notifications").insert({
+        "user_id": rows[0]["user_id"],
+        "message": f'Complaint {d.status}: {rows[0]["subject"]}'
+    }).execute()
+    return {"ok": True}
+
+@app.get("/api/organizer/finance")
+def finance(u=Depends(role("organizer"))):
+    rows = db.table("events").select(
+        "id,title,budget,expenses(*),tickets(sold,quantity,bookings(amount,status))"
+    ).eq("organizer_id", u["id"]).execute().data
+    for event in rows:
+        event["revenue"] = sum(
+            booking["amount"] for ticket in event["tickets"] for booking in ticket["bookings"]
+            if booking["status"] == "confirmed"
+        )
+        event["spent"] = sum(expense["amount"] for expense in event["expenses"])
+        event["sold"] = sum(ticket["sold"] for ticket in event["tickets"])
+        event["seats"] = sum(ticket["quantity"] for ticket in event["tickets"])
+    return rows
+
+@app.post("/api/organizer/events/{id}/expenses")
+def add_expense(id: int, d: Expense, u=Depends(role("organizer"))):
+    owned("events", id, "organizer_id", u)
+    db.table("expenses").insert({**d.model_dump(), "event_id": id}).execute()
+    return {"ok": True}
+
+@app.put("/api/organizer/events/{id}/budget")
+def set_budget(id: int, d: Budget, u=Depends(role("organizer"))):
+    owned("events", id, "organizer_id", u)
+    db.table("events").update(d.model_dump()).eq("id", id).execute()
+    return {"ok": True}
+
+@app.post("/api/admin/categories")
+def add_category(d: Category, u=Depends(role("admin"))):
+    db.table("categories").insert(d.model_dump()).execute()
+    return {"ok": True}
+
+@app.get("/api/admin/records")
+def records(u=Depends(role("admin"))):
+    return {
+        "venues": db.table("venues").select("*, profiles(full_name,email)").order("id", desc=True).execute().data,
+        "bookings": db.table("bookings").select(
+            "*, profiles(full_name,email), tickets(name,events(title)), payments(status,amount,created_at)"
+        ).order("created_at", desc=True).execute().data
+    }
 
 app.mount("/", StaticFiles(directory="static", html=True))

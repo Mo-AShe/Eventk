@@ -5,6 +5,9 @@ create table notifications(id bigint generated always as identity primary key, u
  message text not null, read boolean not null default false, created_at timestamptz default now());
 create table complaints(id bigint generated always as identity primary key, user_id uuid not null references profiles, subject text not null, message text not null,
  status text not null default 'open' check(status in('open','resolved')), response text not null default '', created_at timestamptz default now());
+alter table events add column if not exists rejection_reason text;
+alter table complaints add column if not exists event_id bigint references events(id) on delete set null;
+create index if not exists complaints_event_id_idx on complaints(event_id);
 create table expenses(id bigint generated always as identity primary key, event_id bigint not null references events on delete cascade,
  label text not null, amount numeric(10,2) not null check(amount>0), created_at timestamptz default now());
 alter table reviews enable row level security;

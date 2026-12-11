@@ -2,7 +2,8 @@
 Needs Python 3.10+ and a Supabase project.
 
 ## Setup
-1. In Supabase, run `database/schema.sql` once in the SQL Editor (new project).
+1. In Supabase, run `database/schema.sql`, then `database/update.sql`, once in
+   the SQL Editor (new project).
 2. For testing, turn off "Confirm email" under Authentication > Providers > Email.
 3. Copy `.env.example` to `.env` and fill in the URL, anon key and service role key. Never commit `.env`.
 4. `python -m venv .venv`, activate it, then `pip install -r requirements.txt`
@@ -20,6 +21,15 @@ Register `demo.attendee@...`, `demo.organizer@...`, `demo.venue@...` and `demo.a
 4. Attendee books with Failure (no ticket), then Success (ticket codes appear).
 5. Check overselling, a second booking of the same type, and organizer sales and attendees.
 
-## Not built yet
-Reviews, notifications, expenses and budgets, complaints, charts, maps, profile editing, image upload
-(image links only), automated tests. Responsive layout and live Supabase workflows are untested.
+## Administrator dashboard
+Log in with an administrator profile to access the protected dashboard and its
+user, event, booking, simulated payment, venue, complaint, and analytics pages.
+Register the demo administrator as an attendee first, then promote that profile
+using the SQL shown above. Admin API routes verify the authenticated profile's
+role on the server; the Supabase service-role key belongs only in the backend
+environment and must never be exposed to the browser.
+
+The dashboard derives its totals and trends from Supabase records. Payments
+remain simulated. The current schema does not retain event status history or a
+separate venue approval state; venue approval remains part of the existing
+venue-request workflow.

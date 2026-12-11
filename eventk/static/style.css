@@ -607,3 +607,222 @@ progress::-moz-progress-bar {
     transition-duration: .01ms !important;
   }
 }
+
+.admin-mode header {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: 252px;
+  height: 100vh;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 1.6rem;
+  padding: 1.5rem 1rem;
+  background: #19253d;
+}
+
+.admin-mode nav {
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: .3rem;
+}
+
+.admin-mode nav a {
+  width: 100%;
+  padding: .62rem .8rem;
+}
+
+.admin-mode nav button {
+  width: 100%;
+  margin-top: auto;
+}
+
+.admin-mode main {
+  width: calc(100% - 252px);
+  max-width: 1440px;
+  margin: 0 0 0 252px;
+  padding: clamp(1.5rem, 3.5vw, 3.25rem) clamp(1.25rem, 3vw, 3rem) 6rem;
+}
+
+.admin-page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: .5rem 2rem;
+  margin-bottom: 1.75rem;
+}
+
+.admin-page-heading h1 {
+  margin-bottom: 0;
+}
+
+.admin-page-heading > p,
+.muted {
+  color: var(--muted);
+}
+
+.eyebrow {
+  margin: 0 0 .45rem;
+  color: var(--gold-deep);
+  font-size: .82rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.admin-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.admin-stat {
+  display: grid;
+  gap: .35rem;
+  border-top-color: #526a97;
+}
+
+.admin-stat > span {
+  color: var(--muted);
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.admin-stat strong {
+  color: var(--ink);
+  font-size: clamp(1.55rem, 3vw, 2.15rem);
+  letter-spacing: -.04em;
+  line-height: 1.15;
+}
+
+.admin-stat small {
+  color: var(--muted);
+}
+
+.admin-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.admin-chart {
+  min-width: 0;
+  border: var(--border);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.2rem;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.admin-chart h3 {
+  margin: 0 0 1rem;
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(5rem, 2fr) auto;
+  align-items: center;
+  gap: .65rem;
+  margin: .7rem 0;
+  font-size: .9rem;
+}
+
+.chart-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-row progress {
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-mode .tw {
+  margin-bottom: 1.5rem;
+}
+
+.admin-mode td form {
+  min-width: 190px;
+  margin: .25rem 0;
+}
+
+.admin-mode details summary {
+  color: #315a99;
+}
+
+.admin-mode details ul {
+  padding-left: 1.25rem;
+}
+
+.badge.active {
+  background: #e0f3e9;
+  color: var(--green);
+}
+
+.badge.inactive {
+  background: #fbe5e8;
+  color: #9c2c3b;
+}
+
+@media (max-width: 980px) {
+  .admin-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .admin-mode header {
+    position: sticky;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    padding: .65rem 1rem;
+  }
+
+  .admin-mode nav {
+    flex: 1 1 100%;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+    padding-bottom: .15rem;
+  }
+
+  .admin-mode nav a,
+  .admin-mode nav button {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .admin-mode nav button {
+    margin-top: 0;
+  }
+
+  .admin-mode main {
+    width: 100%;
+    margin: 0;
+    padding: 1.5rem 1rem 5rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .admin-chart-grid,
+  .admin-stat-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .chart-row {
+    grid-template-columns: minmax(4rem, 1fr) minmax(3rem, 1.4fr) auto;
+    gap: .4rem;
+    font-size: .82rem;
+  }
+}
