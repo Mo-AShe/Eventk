@@ -35,6 +35,8 @@ html {
 }
 
 body {
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   margin: 0;
   background:
@@ -109,23 +111,20 @@ header > a {
 header > a.brand {
   display: inline-flex;
   align-items: center;
-  height: 52px;
-  border-radius: 10px;
-  padding: 4px 7px 4px 4px;
-  background: rgba(255, 255, 255, .96);
-  box-shadow: 0 5px 18px rgb(8 18 44 / 18%);
+  height: 72px;
+  padding: 0;
 }
 
 .brand img {
   display: block;
   width: auto;
-  height: 44px;
+  height: 68px;
   object-fit: contain;
 }
 
 header > a.brand:hover {
-  background: #fff;
-  box-shadow: 0 7px 22px rgb(8 18 44 / 24%);
+  opacity: .92;
+  transform: translateY(-1px);
 }
 
 nav {
@@ -164,6 +163,39 @@ main {
   min-height: calc(100vh - 90px);
   margin: 0 auto;
   padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 3vw, 2rem) 6rem;
+}
+
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem 2rem;
+  margin-top: auto;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+  padding: 1.25rem max(1.25rem, calc((100% - 1200px) / 2));
+  background: var(--ink);
+  color: #d7deec;
+  font-size: .9rem;
+}
+
+.site-footer strong {
+  color: #fff;
+  font-size: 1rem;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.site-footer a {
+  color: #aeeae3;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.site-footer a:hover {
+  color: #fff;
 }
 
 .role {
@@ -592,11 +624,11 @@ progress::-moz-progress-bar {
   }
 
   header > a.brand {
-    height: 46px;
+    height: 58px;
   }
 
   .brand img {
-    height: 38px;
+    height: 54px;
   }
 
   nav {
