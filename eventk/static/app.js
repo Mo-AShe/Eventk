@@ -302,7 +302,7 @@ const roles = {
 };
 
 const menus = {
-  visitor: {home: 'Home', explore: 'Explore', categories: 'Categories', about: 'About', login: 'Log in', register: 'Create account'},
+  visitor: {explore: 'Explore', about: 'About', login: 'Log in', register: 'Create account'},
   attendee: {home: 'Home', explore: 'Explore events', bookings: 'My bookings', tickets: 'My tickets', profile: 'My profile'},
   organizer: {home: 'Dashboard', events: 'My events', create: 'Create event', profile: 'Profile'},
   venue_manager: {home: 'Dashboard', venues: 'My venues', requests: 'Booking requests', schedule: 'Scheduled events', profile: 'Profile'},
@@ -473,6 +473,7 @@ async function render() {
   if (!Object.hasOwn(pages, name)) name = 'home';
   forms = {}; acts = {};
   document.body.classList.toggle('admin-mode', who === 'admin');
+  document.body.classList.toggle('visitor-home', who === 'visitor' && name === 'home');
   $('#nav').innerHTML = Object.entries(menus[who])
     .filter(([h]) => !(who === 'visitor' && name === 'login' && h === 'register'))
     .map(([h, t]) => `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
