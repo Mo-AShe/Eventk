@@ -92,11 +92,12 @@ header {
   top: 0;
   z-index: 2;
   display: flex;
+  height: 72px;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: .75rem 2rem;
-  padding: .8rem max(1.25rem, calc((100% - 1200px) / 2));
+  padding: 0 max(1.25rem, calc((100% - 1200px) / 2));
   background:
     linear-gradient(90deg, rgb(20 50 105 / 98%), rgb(23 61 116 / 98%) 72%, rgb(20 91 125 / 98%));
   box-shadow: 0 6px 20px rgb(18 27 44 / 13%);
@@ -112,7 +113,7 @@ header > a {
 header > a.brand {
   display: inline-flex;
   align-items: center;
-  height: 86px;
+  height: 72px;
   padding: 0;
 }
 
@@ -657,12 +658,13 @@ progress::-moz-progress-bar {
 
 @media (max-width: 760px) {
   header {
+    height: 64px;
     gap: .45rem 1rem;
-    padding: .65rem 1rem;
+    padding: 0 1rem;
   }
 
   header > a.brand {
-    height: 68px;
+    height: 64px;
   }
 
   .brand img {
