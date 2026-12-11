@@ -112,14 +112,14 @@ header > a {
 header > a.brand {
   display: inline-flex;
   align-items: center;
-  height: 72px;
+  height: 86px;
   padding: 0;
 }
 
 .brand img {
   display: block;
   width: auto;
-  height: 68px;
+  height: 82px;
   object-fit: contain;
 }
 
@@ -178,6 +178,30 @@ main {
   background: var(--ink);
   color: #d7deec;
   font-size: .9rem;
+}
+
+.footer-brand-block {
+  display: grid;
+  gap: .15rem;
+  max-width: 420px;
+}
+
+.footer-brand-block h2 {
+  margin: 0;
+  color: #fff;
+  font-size: 1.45rem;
+  letter-spacing: -.02em;
+}
+
+.footer-brand-block p {
+  margin: 0;
+  color: #d7deec;
+}
+
+.footer-copyright {
+  color: #aab8d0;
+  font-size: .85rem;
+  text-align: right;
 }
 
 .footer-brand {
@@ -638,11 +662,11 @@ progress::-moz-progress-bar {
   }
 
   header > a.brand {
-    height: 58px;
+    height: 68px;
   }
 
   .brand img {
-    height: 54px;
+    height: 64px;
   }
 
   nav {
@@ -676,7 +700,12 @@ progress::-moz-progress-bar {
 
   .footer-brand,
   .footer-brand img {
-    height: 52px;
+    height: 48px;
+  }
+
+  .footer-copyright {
+    width: 100%;
+    text-align: left;
   }
 
   nav {
