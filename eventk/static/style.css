@@ -415,15 +415,7 @@ article.auth-card {
 }
 
 .hero::after {
-  position: absolute;
-  z-index: -1;
-  right: clamp(2rem, 8vw, 6rem);
-  bottom: 0;
-  width: clamp(9rem, 18vw, 15rem);
-  height: 5px;
-  border-radius: 99px;
-  background: linear-gradient(90deg, var(--teal), var(--gold));
-  content: "";
+  content: none;
 }
 
 .hero h1 {
