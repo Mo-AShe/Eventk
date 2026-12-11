@@ -90,6 +90,42 @@ body.visitor-home::after {
   animation: floatOrbTwo 11s ease-in-out infinite;
 }
 
+body.visitor-home main {
+  position: relative;
+  isolation: isolate;
+}
+
+body.visitor-home main::before,
+body.visitor-home main::after {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+  content: "";
+}
+
+body.visitor-home main::before {
+  top: 6rem;
+  right: -7rem;
+  width: 15rem;
+  height: 15rem;
+  border: 2px solid rgb(26 179 166 / 28%);
+  box-shadow:
+    0 0 0 2.5rem rgb(26 179 166 / 6%),
+    0 0 0 5rem rgb(29 102 197 / 4%);
+  animation: floatOrbOne 12s ease-in-out infinite;
+}
+
+body.visitor-home main::after {
+  bottom: 5rem;
+  left: -5rem;
+  width: 11rem;
+  height: 11rem;
+  border: 2px solid rgb(255 122 61 / 24%);
+  background: radial-gradient(circle, rgb(255 122 61 / 10%), transparent 68%);
+  animation: floatOrbTwo 10s ease-in-out infinite;
+}
+
 @keyframes visitorBackground {
   0% { background-position: 0% 20%, 100% 45%, 30% 100%, 0 0; }
   100% { background-position: 12% 8%, 88% 58%, 42% 92%, 0 0; }
