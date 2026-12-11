@@ -160,6 +160,15 @@ main {
   font-weight: 650;
 }
 
+.empty-state {
+  margin: 1rem 0;
+  border: 1px dashed #cbd3df;
+  border-radius: var(--radius-md);
+  padding: 1.25rem 1.5rem;
+  background: rgb(255 255 255 / 70%);
+  color: var(--muted);
+}
+
 .auth-page {
   width: min(100%, 560px);
   margin: clamp(1rem, 5vw, 3.5rem) auto;

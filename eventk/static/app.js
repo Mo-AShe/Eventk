@@ -27,7 +27,7 @@ const input = (name, label, type = 'text', value = '', extra = 'required') =>
   `<label>${label}<br><input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const select = (name, label, list, value) => `<label>${label}<br><select name="${name}">` +
   list.map(([v, t]) => `<option value="${esc(v)}" ${v == value ? 'selected' : ''}>${esc(t)}</option>`).join('') + '</select></label>';
-const grid = (list, card) => list.length ? `<div class="grid">${list.map(x => `<article>${card(x)}</article>`).join('')}</div>` : '<p>Nothing here yet.</p>';
+const grid = (list, card) => list.length ? `<div class="grid">${list.map(x => `<article>${card(x)}</article>`).join('')}</div>` : '<p class="empty-state">Nothing here yet.</p>';
 const when = d => new Date(d).toLocaleString();
 const local = d => d ? new Date(new Date(d) - new Date(d).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '';
 const badge = s => `<span class="badge ${s}">${s}</span>`;
