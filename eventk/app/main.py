@@ -80,11 +80,30 @@ class Booking(BaseModel):
 @app.post("/api/register")
 def register(d: Register):
     try:
-        auth_client().auth.sign_up({"email": d.email, "password": d.password,
-            "options": {"data": {"full_name": d.full_name, "role": d.role}}})
+        db.auth.admin.create_user({
+            "email": d.email,
+            "password": d.password,
+            "email_confirm": True,
+            "user_metadata": {"full_name": d.full_name, "role": d.role}
+        })
     except Exception as e:
-        raise HTTPException(400, str(e))
-    return {"ok": True}
+        raise HTTPException(400, str(e)) from e
+    try:
+        session = auth_client().auth.sign_in_with_password({
+            "email": d.email,
+            "password": d.password
+        }).session
+    except Exception as e:
+        raise HTTPException(
+            502,
+            "Account created, but automatic sign-in failed. Please log in with the password you set."
+        ) from e
+    if not session:
+        raise HTTPException(
+            502,
+            "Account created, but automatic sign-in failed. Please log in with the password you set."
+        )
+    return {"token": session.access_token}
 
 @app.post("/api/login")
 def login(d: Login):

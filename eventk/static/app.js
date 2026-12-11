@@ -128,7 +128,11 @@ const visitor = {
     return '<section class="auth-page"><h1>Create your account</h1><article class="auth-card"><p>Join Eventk to discover and manage events.</p>' +
       form('reg', input('full_name', 'Full name') + creds +
       select('role', 'I am an', [['attendee', 'Attendee'], ['organizer', 'Organizer'], ['venue_manager', 'Venue manager']]), 'Register', async d => {
-        await api('register', 'POST', d); alert('Account created. Confirm your email if asked, then log in.'); go('login');
+        token = (await api('register', 'POST', d)).token;
+        if (!token) throw Error('Account created, but automatic sign-in failed. Please log in.');
+        sessionStorage.setItem('token', token);
+        user = await api('me');
+        go('home');
       }) + '<p class="auth-switch">Already have an account? ' + link('login', 'Log in', 'auth-link') + '</p></article></section>';
   }
 };

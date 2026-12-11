@@ -4,10 +4,9 @@ Needs Python 3.10+ and a Supabase project.
 ## Setup
 1. In Supabase, run `database/schema.sql`, then `database/update.sql`, once in
    the SQL Editor (new project).
-2. For testing, turn off "Confirm email" under Authentication > Providers > Email.
-3. Copy `.env.example` to `.env` and fill in the URL, anon key and service role key. Never commit `.env`.
-4. `python -m venv .venv`, activate it, then `pip install -r requirements.txt`
-5. `uvicorn app.main:app --reload` and open http://localhost:8000 (FastAPI also serves the frontend).
+2. Copy `.env.example` to `.env` and fill in the URL, anon key and service role key. Never commit `.env`.
+3. `python -m venv .venv`, activate it, then `pip install -r requirements.txt`
+4. `uvicorn app.main:app --reload` and open http://localhost:8000 (FastAPI also serves the frontend).
 
 ## Demo accounts
 Register `demo.attendee@...`, `demo.organizer@...`, `demo.venue@...` and `demo.admin@...` with the matching role
@@ -30,6 +29,9 @@ role on the server; the Supabase service-role key belongs only in the backend
 environment and must never be exposed to the browser.
 
 The dashboard derives its totals and trends from Supabase records. Payments
-remain simulated. The current schema does not retain event status history or a
-separate venue approval state; venue approval remains part of the existing
-venue-request workflow.
+remain simulated. Registration confirms new accounts and signs them in
+immediately, so no email provider or confirmation email setup is needed for
+this university demo. This does not verify email ownership and is not suitable
+for a public production deployment. The current schema does not retain event
+status history or a separate venue approval state; venue approval remains part
+of the existing venue-request workflow.
