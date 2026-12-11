@@ -1,0 +1,248 @@
+import os
+from datetime import datetime, timezone
+from dotenv import load_dotenv
+from fastapi import FastAPI, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from postgrest.exceptions import APIError
+from supabase import create_client
+
+load_dotenv()
+URL = os.environ["SUPABASE_URL"]
+db = create_client(URL, os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+app = FastAPI(title="Eventk")
+EVENT = "*, categories(name), venues(name,city,address,capacity), tickets(*)"
+
+def auth_client():  # a fresh client, so one user's session never leaks to another
+    return create_client(URL, os.environ["SUPABASE_ANON_KEY"])
+
+@app.exception_handler(APIError)
+def db_error(request: Request, e: APIError):
+    known = {"23505": "That record already exists", "23P01": "The venue is already booked at that time"}
+    msg = known.get(e.code) or (e.message if e.code == "P0001" else "The database rejected the request")
+    return JSONResponse({"detail": msg}, 400)
+
+def current_user(authorization: str = Header("")):
+    try:
+        uid = db.auth.get_user(authorization.removeprefix("Bearer ")).user.id
+    except Exception:
+        raise HTTPException(401, "Please log in again")
+    p = db.table("profiles").select("*").eq("id", uid).single().execute().data
+    if not p["active"]:
+        raise HTTPException(403, "This account is disabled")
+    return p
+
+def role(name):
+    def check(u=Depends(current_user)):
+        if u["role"] != name:
+            raise HTTPException(403, "You do not have permission")
+        return u
+    return check
+
+def owned(table, id, column, user):
+    rows = db.table(table).select("*").eq("id", id).eq(column, user["id"]).execute().data
+    if not rows:
+        raise HTTPException(404, "Not found")
+    return rows[0]
+
+class Login(BaseModel):
+    email: str
+    password: str = Field(min_length=8)
+class Register(Login):
+    full_name: str = Field(min_length=2)
+    role: str = Field("attendee", pattern="^(attendee|organizer|venue_manager)$")
+class Venue(BaseModel):
+    name: str = Field(min_length=2)
+    city: str = Field(min_length=2)
+    address: str = Field(min_length=3)
+    capacity: int = Field(gt=0)
+    facilities: str = ""
+    available: bool = True
+class Event(BaseModel):
+    title: str = Field(min_length=3)
+    description: str = Field(min_length=10)
+    venue_id: int
+    category_id: int
+    starts_at: datetime
+    ends_at: datetime
+    image_url: str = Field("", pattern="^(https://.*)?$")
+class Ticket(BaseModel):
+    name: str = Field(min_length=2)
+    price: float = Field(ge=0)
+    quantity: int = Field(gt=0)
+class Booking(BaseModel):
+    ticket_id: int
+    qty: int = Field(ge=1, le=10)
+    success: bool
+
+@app.post("/api/register")
+def register(d: Register):
+    try:
+        auth_client().auth.sign_up({"email": d.email, "password": d.password,
+            "options": {"data": {"full_name": d.full_name, "role": d.role}}})
+    except Exception as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+@app.post("/api/login")
+def login(d: Login):
+    try:
+        r = auth_client().auth.sign_in_with_password(d.model_dump())
+    except Exception:
+        raise HTTPException(401, "Wrong email or password, or email not confirmed")
+    return {"token": r.session.access_token}
+
+@app.get("/api/me")
+def me(u=Depends(current_user)):
+    return u
+
+@app.get("/api/options")
+def options():
+    return {"categories": db.table("categories").select("*").execute().data,
+            "venues": db.table("venues").select("*").eq("available", True).execute().data}
+
+@app.get("/api/events")
+def events(q: str = "", city: str = "", category: str = "", date: str = "", max_price: float | None = None):
+    now = datetime.now(timezone.utc).isoformat()
+    rows = db.table("events").select(EVENT).eq("status", "approved").gt("starts_at", now).order("starts_at").execute().data
+    return [e for e in rows
+        if q.lower() in (e["title"] + e["description"]).lower()
+        and city.lower() in e["venues"]["city"].lower()
+        and (not category or str(e["category_id"]) == category)
+        and e["starts_at"].startswith(date)
+        and (max_price is None or any(t["price"] <= max_price for t in e["tickets"]))]
+
+@app.post("/api/bookings")
+def book(d: Booking, u=Depends(role("attendee"))):
+    db.rpc("book_ticket", {"p_user": u["id"], "p_ticket": d.ticket_id, "p_qty": d.qty, "p_success": d.success}).execute()
+    return {"ok": True}
+
+@app.get("/api/bookings")
+def my_bookings(u=Depends(role("attendee"))):
+    return db.table("bookings").select("*, digital_tickets(code), tickets(name, events(title,starts_at,venues(name,city)))")\
+        .eq("user_id", u["id"]).order("created_at", desc=True).execute().data
+
+@app.get("/api/organizer/events")
+def organizer_events(u=Depends(role("organizer"))):
+    rows = db.table("events").select("*, venues(name), tickets(*, bookings(amount,status))")\
+        .eq("organizer_id", u["id"]).order("starts_at").execute().data
+    for e in rows:
+        e["sold"] = sum(t["sold"] for t in e["tickets"])
+        e["revenue"] = sum(b["amount"] for t in e["tickets"] for b in t["bookings"] if b["status"] == "confirmed")
+    return rows
+
+def event_values(d: Event):
+    if d.ends_at <= d.starts_at or d.starts_at.timestamp() <= datetime.now().timestamp():
+        raise HTTPException(400, "Start must be in the future and end after start")
+    return d.model_dump(mode="json")
+
+@app.post("/api/organizer/events")
+def create_event(d: Event, u=Depends(role("organizer"))):
+    db.table("events").insert({**event_values(d), "organizer_id": u["id"]}).execute()
+    return {"ok": True}
+
+def editable(id, u):
+    e = owned("events", id, "organizer_id", u)
+    if e["status"] not in ("draft", "rejected"):
+        raise HTTPException(400, "Only draft or rejected events can be changed")
+    return e
+
+@app.put("/api/organizer/events/{id}")
+def edit_event(id: int, d: Event, u=Depends(role("organizer"))):
+    e = editable(id, u)
+    values = event_values(d)
+    if d.venue_id != e["venue_id"]:
+        sold = db.table("tickets").select("quantity").eq("event_id", id).execute().data
+        venue = db.table("venues").select("capacity").eq("id", d.venue_id).single().execute().data
+        if sum(t["quantity"] for t in sold) > venue["capacity"]:
+            raise HTTPException(400, "Tickets exceed the new venue's capacity")
+    db.table("events").update({**values, "status": "draft", "venue_status": "pending"}).eq("id", id).execute()
+    return {"ok": True}
+
+@app.post("/api/organizer/events/{id}/tickets")
+def add_ticket(id: int, d: Ticket, u=Depends(role("organizer"))):
+    editable(id, u)
+    db.table("tickets").insert({**d.model_dump(), "event_id": id}).execute()
+    return {"ok": True}
+
+@app.post("/api/organizer/events/{id}/submit")
+def submit(id: int, u=Depends(role("organizer"))):
+    editable(id, u)
+    if not db.table("tickets").select("id").eq("event_id", id).execute().data:
+        raise HTTPException(400, "Add a ticket type first")
+    db.table("events").update({"status": "pending", "venue_status": "pending"}).eq("id", id).execute()
+    return {"ok": True}
+
+@app.get("/api/organizer/events/{id}/attendees")
+def attendees(id: int, u=Depends(role("organizer"))):
+    owned("events", id, "organizer_id", u)
+    return db.table("bookings").select("qty,amount,profiles(full_name,email),tickets!inner(name,event_id)")\
+        .eq("tickets.event_id", id).eq("status", "confirmed").execute().data
+
+@app.get("/api/manager")
+def manager(u=Depends(role("venue_manager"))):
+    return {"venues": db.table("venues").select("*").eq("manager_id", u["id"]).execute().data,
+        "requests": db.table("events").select("*, venues!inner(name,manager_id)")
+            .eq("venues.manager_id", u["id"]).neq("status", "draft").order("starts_at").execute().data}
+
+@app.post("/api/manager/venues")
+def add_venue(d: Venue, u=Depends(role("venue_manager"))):
+    db.table("venues").insert({**d.model_dump(), "manager_id": u["id"]}).execute()
+    return {"ok": True}
+
+@app.put("/api/manager/venues/{id}")
+def edit_venue(id: int, d: Venue, u=Depends(role("venue_manager"))):
+    old = owned("venues", id, "manager_id", u)
+    if d.capacity < old["capacity"]:
+        rows = db.table("events").select("tickets(quantity)").eq("venue_id", id).execute().data
+        if any(sum(t["quantity"] for t in e["tickets"]) > d.capacity for e in rows):
+            raise HTTPException(400, "An event already has more tickets than that capacity")
+    db.table("venues").update(d.model_dump()).eq("id", id).execute()
+    return {"ok": True}
+
+@app.post("/api/manager/events/{id}/{decision}")
+def venue_decision(id: int, decision: str, u=Depends(role("venue_manager"))):
+    rows = db.table("events").select("status,venue_status,venues(manager_id)").eq("id", id).execute().data
+    if not rows or rows[0]["venues"]["manager_id"] != u["id"]:
+        raise HTTPException(404, "Not found")
+    if rows[0]["status"] != "pending" or rows[0]["venue_status"] != "pending" or decision not in ("approved", "rejected"):
+        raise HTTPException(400, "This request cannot be changed")
+    values = {"venue_status": decision}
+    if decision == "rejected":
+        values["status"] = "rejected"
+    db.table("events").update(values).eq("id", id).execute()
+    return {"ok": True}
+
+@app.get("/api/admin")
+def admin(u=Depends(role("admin"))):
+    users = db.table("profiles").select("*").order("created_at").execute().data
+    evs = db.table("events").select("*, venues(name)").neq("status", "draft").execute().data
+    paid = db.table("payments").select("amount").eq("status", "success").execute().data
+    return {"users": users, "events": evs, "stats": {"Users": len(users),
+        "Published events": sum(e["status"] == "approved" for e in evs),
+        "Paid bookings": len(paid), "Virtual revenue": round(sum(p["amount"] for p in paid), 2)}}
+
+@app.post("/api/admin/events/{id}/{decision}")
+def admin_decision(id: int, decision: str, u=Depends(role("admin"))):
+    if decision not in ("approved", "rejected"):
+        raise HTTPException(400, "Unknown decision")
+    query = db.table("events").update({"status": decision}).eq("id", id).eq("status", "pending")
+    if decision == "approved":
+        query = query.eq("venue_status", "approved")
+    if not query.execute().data:
+        raise HTTPException(400, "The venue must approve first, and the event must be pending")
+    return {"ok": True}
+
+class UserChange(BaseModel):
+    role: str = Field(pattern="^(attendee|organizer|venue_manager|admin)$")
+    active: bool
+
+@app.put("/api/admin/users/{id}")
+def change_user(id: str, d: UserChange, u=Depends(role("admin"))):
+    if id == u["id"]:
+        raise HTTPException(400, "You cannot change your own account")
+    db.table("profiles").update(d.model_dump()).eq("id", id).execute()
+    return {"ok": True}
+
+app.mount("/", StaticFiles(directory="static", html=True))
