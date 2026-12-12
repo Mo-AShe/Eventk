@@ -291,6 +291,14 @@ def admin(u=Depends(role("admin"))):
 def admin_decision(id: int, decision: str, u=Depends(role("admin"))):
     if decision not in ("approved", "rejected"):
         raise HTTPException(400, "Unknown decision")
+    event = db.table("events").select("status,venue_status").eq("id", id).execute().data
+    if not event:
+        raise HTTPException(404, "Event not found")
+    current = event[0]
+    if current["status"] != "pending":
+        raise HTTPException(400, "Only pending events can be moderated")
+    if decision == "approved" and current["venue_status"] != "approved":
+        raise HTTPException(400, "The venue manager must approve this event before admin approval")
     query = db.table("events").update({"status": decision}).eq("id", id).eq("status", "pending")
     if decision == "approved":
         query = query.eq("venue_status", "approved")

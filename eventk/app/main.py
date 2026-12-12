@@ -458,6 +458,14 @@ class EventDecision(BaseModel):
 def admin_decision(id: int, decision: str, d: EventDecision | None = None, u=Depends(role("admin"))):
     if decision not in ("approved", "rejected"):
         raise HTTPException(400, "Unknown decision")
+    event = db.table("events").select("status,venue_status").eq("id", id).execute().data
+    if not event:
+        raise HTTPException(404, "Event not found")
+    current = event[0]
+    if current["status"] != "pending":
+        raise HTTPException(400, "Only pending events can be moderated")
+    if decision == "approved" and current["venue_status"] != "approved":
+        raise HTTPException(400, "The venue manager must approve this event before admin approval")
     reason = (d.reason if d else "").strip()
     if decision == "rejected" and len(reason) < 3:
         raise HTTPException(400, "A rejection reason is required")
