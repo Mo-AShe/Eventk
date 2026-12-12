@@ -40,3 +40,36 @@ begin
  return new;
 end $$;
 create trigger booking_notice after insert on bookings for each row execute function notify_booking();
+
+-- Keep booking available only while the event is approved and its start is in the future.
+create or replace function book_ticket(p_user uuid,p_ticket bigint,p_qty int,p_success boolean) returns bigint
+language plpgsql security definer set search_path=public as $$
+declare t tickets; b bigint;
+begin
+ select * into t from tickets where id=p_ticket for update;
+ if not found or not exists(
+  select 1 from events
+  where id=t.event_id
+    and status='approved'
+    and venue_status='approved'
+    and starts_at>now()
+ ) then raise exception 'This event is not open for booking'; end if;
+ if p_qty<1 or p_qty>10 then raise exception 'Choose 1 to 10 tickets'; end if;
+ if t.sold+p_qty>t.quantity then raise exception 'Not enough tickets left'; end if;
+ if exists(select 1 from bookings where user_id=p_user and ticket_id=p_ticket and status='confirmed')
+  then raise exception 'You already booked this ticket type'; end if;
+ insert into bookings(user_id,ticket_id,qty,amount,status)
+ values(p_user,p_ticket,p_qty,t.price*p_qty,
+  case when p_success then 'confirmed' else 'failed' end)
+ returning id into b;
+ insert into payments(booking_id,amount,status)
+ values(b,t.price*p_qty,case when p_success then 'success' else 'failed' end);
+ if p_success then
+  update tickets set sold=sold+p_qty where id=p_ticket;
+  insert into digital_tickets(booking_id)
+  select b from generate_series(1,p_qty);
+ end if;
+ return b;
+end $$;
+revoke execute on function book_ticket(uuid,bigint,int,boolean) from public,anon,authenticated;
+grant execute on function book_ticket(uuid,bigint,int,boolean) to service_role;

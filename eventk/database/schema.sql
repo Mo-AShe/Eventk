@@ -53,7 +53,8 @@ language plpgsql security definer set search_path=public as $$
 declare t tickets; b bigint;
 begin
  select * into t from tickets where id=p_ticket for update;
- if not found or not exists(select 1 from events where id=t.event_id and status='approved' and starts_at>now())
+if not found or not exists(select 1 from events where id=t.event_id
+ and status='approved' and venue_status='approved' and starts_at>now())
   then raise exception 'This event is not open for booking'; end if;
  if p_qty<1 or p_qty>10 then raise exception 'Choose 1 to 10 tickets'; end if;
  if t.sold+p_qty>t.quantity then raise exception 'Not enough tickets left'; end if;

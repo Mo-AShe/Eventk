@@ -76,6 +76,7 @@ class Booking(BaseModel):
     ticket_id: int
     qty: int = Field(ge=1, le=10)
     success: bool
+    card_number: str = Field(pattern=r"^[0-9 ]{12,23}$")
 
 @app.post("/api/register")
 def register(d: Register):
@@ -105,7 +106,7 @@ def options():
 
 @app.get("/api/events")
 def events(q: str = "", city: str = "", category: str = "", date: str = "", max_price: float | None = None):
-    rows = db.table("events").select(EVENT).neq("status", "draft").neq("status", "rejected").order("starts_at").execute().data
+    rows = db.table("events").select(EVENT).eq("status", "approved").eq("venue_status", "approved").order("starts_at").execute().data
     visible = []
     for event in rows:
         status = event.get("status")
@@ -139,6 +140,20 @@ def events(q: str = "", city: str = "", category: str = "", date: str = "", max_
 
 @app.post("/api/bookings")
 def book(d: Booking, u=Depends(role("attendee"))):
+    ticket = db.table("tickets").select("event_id").eq("id", d.ticket_id).execute().data
+    if not ticket:
+        raise HTTPException(404, "Ticket type not found")
+    event = db.table("events").select("status,venue_status,starts_at").eq("id", ticket[0]["event_id"]).execute().data
+    if not event:
+        raise HTTPException(404, "Event not found")
+    current = event[0]
+    if current["status"] != "approved" or current["venue_status"] != "approved":
+        raise HTTPException(400, "This event is not open for booking until venue and admin approval")
+    starts_at = datetime.fromisoformat(current["starts_at"].replace("Z", "+00:00"))
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=timezone.utc)
+    if starts_at <= datetime.now(timezone.utc):
+        raise HTTPException(400, "This event is no longer open for booking")
     db.rpc("book_ticket", {"p_user": u["id"], "p_ticket": d.ticket_id, "p_qty": d.qty, "p_success": d.success}).execute()
     return {"ok": True}
 
@@ -175,8 +190,8 @@ def create_event(d: Event, u=Depends(role("organizer"))):
     created = db.table("events").insert({
         **values,
         "organizer_id": u["id"],
-        "status": "approved",
-        "venue_status": "approved"
+        "status": "pending",
+        "venue_status": "pending"
     }).select("id").execute().data
     if not created:
         raise HTTPException(400, "The event could not be published")
@@ -189,7 +204,7 @@ def create_event(d: Event, u=Depends(role("organizer"))):
     except Exception:
         db.table("events").delete().eq("id", event_id).execute()
         raise
-    return {"ok": True, "id": event_id, "published": True}
+    return {"ok": True, "id": event_id, "published": False, "status": "pending"}
 
 def editable(id, u):
     e = owned("events", id, "organizer_id", u)

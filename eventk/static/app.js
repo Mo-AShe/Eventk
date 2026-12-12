@@ -174,9 +174,10 @@ const roles = {
     async pay() {
       if (!cart) return roles.attendee.summary();
       return '<h1>Step 3 of 3: virtual payment</h1><article><p>No real money is used.</p>' + form('pay',
+        input('card_number', 'Credit card number', 'text', '', 'required minlength="12" maxlength="23" pattern="[0-9 ]+" inputmode="numeric" autocomplete="cc-number"') +
         select('success', 'Simulated result', [['true', 'Success'], ['false', 'Failure']]), 'Pay now', async d => {
           const ok = d.success === 'true';
-          await api('bookings', 'POST', {ticket_id: cart.ticket.id, qty: cart.qty, success: ok});
+          await api('bookings', 'POST', {ticket_id: cart.ticket.id, qty: cart.qty, success: ok, card_number: d.card_number});
           if (!ok) throw Error('Payment failed (simulated). No tickets were booked.');
           cart = null; go('done');
         }) + '</article>';
