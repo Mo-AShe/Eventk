@@ -60,6 +60,10 @@ class Venue(BaseModel):
     capacity: int = Field(gt=0)
     facilities: str = ""
     available: bool = True
+class Ticket(BaseModel):
+    name: str = Field(min_length=2)
+    price: float = Field(ge=0)
+    quantity: int = Field(gt=0)
 class Event(BaseModel):
     title: str = Field(min_length=3)
     description: str = Field(min_length=10)
@@ -68,10 +72,7 @@ class Event(BaseModel):
     starts_at: datetime
     ends_at: datetime
     image_url: str = Field("", pattern="^(https://.*)?$")
-class Ticket(BaseModel):
-    name: str = Field(min_length=2)
-    price: float = Field(ge=0)
-    quantity: int = Field(gt=0)
+    tickets: list[Ticket] = Field(default_factory=list)
 class Booking(BaseModel):
     ticket_id: int
     qty: int = Field(ge=1, le=10)
@@ -159,8 +160,33 @@ def event_values(d: Event):
 
 @app.post("/api/organizer/events")
 def create_event(d: Event, u=Depends(role("organizer"))):
-    db.table("events").insert({**event_values(d), "organizer_id": u["id"]}).execute()
-    return {"ok": True}
+    if not d.tickets:
+        raise HTTPException(400, "Add at least one ticket type")
+    venue = db.table("venues").select("capacity,available").eq("id", d.venue_id).single().execute().data
+    if not venue or not venue["available"]:
+        raise HTTPException(400, "The selected venue is unavailable")
+    if sum(ticket.quantity for ticket in d.tickets) > venue["capacity"]:
+        raise HTTPException(400, "Tickets exceed the selected venue's capacity")
+    values = event_values(d)
+    values.pop("tickets", None)
+    created = db.table("events").insert({
+        **values,
+        "organizer_id": u["id"],
+        "status": "approved",
+        "venue_status": "approved"
+    }).select("id").execute().data
+    if not created:
+        raise HTTPException(400, "The event could not be published")
+    event_id = created[0]["id"]
+    try:
+        db.table("tickets").insert([
+            {**ticket.model_dump(), "event_id": event_id}
+            for ticket in d.tickets
+        ]).execute()
+    except Exception:
+        db.table("events").delete().eq("id", event_id).execute()
+        raise
+    return {"ok": True, "id": event_id, "published": True}
 
 def editable(id, u):
     e = owned("events", id, "organizer_id", u)

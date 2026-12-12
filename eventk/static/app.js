@@ -70,11 +70,25 @@ function eventForm(e = {}) {
     select('category_id', 'Category', opts.categories.map(c => [c.id, c.name]), e.category_id) +
     select('venue_id', 'Venue', opts.venues.map(v => [v.id, `${v.name}, ${v.city} (${v.capacity})`]), e.venue_id) +
     input('starts_at', 'Starts', 'datetime-local', local(e.starts_at)) + input('ends_at', 'Ends', 'datetime-local', local(e.ends_at)) +
-    input('image_url', 'Image link (https)', 'url', e.image_url, '');
-  return form('ev', fields, e.id ? 'Save changes' : 'Create draft', async d => {
+    input('image_url', 'Image link (https)', 'url', e.image_url, '') +
+    (e.id ? '' :
+      input('ticket_name', 'Ticket name', 'text', 'General admission') +
+      input('ticket_price', 'Ticket price', 'number', '0', 'min="0" step="0.01" required') +
+      input('ticket_quantity', 'Ticket quantity', 'number', '', 'min="1" required'));
+  return form('ev', fields, e.id ? 'Save changes' : 'Publish event', async d => {
     d.starts_at = new Date(d.starts_at).toISOString(); d.ends_at = new Date(d.ends_at).toISOString();
+    if (!e.id) {
+      d.tickets = [{
+        name: d.ticket_name,
+        price: Number(d.ticket_price),
+        quantity: Number(d.ticket_quantity)
+      }];
+      delete d.ticket_name;
+      delete d.ticket_price;
+      delete d.ticket_quantity;
+    }
     await api('organizer/events' + (e.id ? '/' + e.id : ''), e.id ? 'PUT' : 'POST', d);
-    e.id ? await render() : go('events');
+    e.id ? await render() : go('explore');
   });
 }
 const venueForm = (v = {}) => form('v', input('name', 'Name', 'text', v.name) + input('city', 'City', 'text', v.city) +
