@@ -105,14 +105,37 @@ def options():
 
 @app.get("/api/events")
 def events(q: str = "", city: str = "", category: str = "", date: str = "", max_price: float | None = None):
-    now = datetime.now(timezone.utc).isoformat()
-    rows = db.table("events").select(EVENT).eq("status", "approved").gt("starts_at", now).order("starts_at").execute().data
-    return [e for e in rows
-        if q.lower() in (e["title"] + e["description"]).lower()
-        and city.lower() in e["venues"]["city"].lower()
-        and (not category or str(e["category_id"]) == category)
-        and e["starts_at"].startswith(date)
-        and (max_price is None or any(t["price"] <= max_price for t in e["tickets"]))]
+    rows = db.table("events").select(EVENT).neq("status", "draft").neq("status", "rejected").order("starts_at").execute().data
+    visible = []
+    for event in rows:
+        status = event.get("status")
+        venue_status = event.get("venue_status", "approved")
+        if status not in ("approved", "submitted") and not (status == "pending" and venue_status == "approved"):
+            continue
+        start = event.get("starts_at") or ""
+        try:
+            start_at = datetime.fromisoformat(start.replace("Z", "+00:00"))
+            if start_at.tzinfo is None:
+                start_at = start_at.replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            continue
+        if start_at <= datetime.now(timezone.utc):
+            continue
+        venue = event.get("venues") or {}
+        tickets = event.get("tickets") or []
+        searchable = (event.get("title") or "") + " " + (event.get("description") or "")
+        if q.lower() not in searchable.lower():
+            continue
+        if city.lower() not in str(venue.get("city") or "").lower():
+            continue
+        if category and str(event.get("category_id")) != category:
+            continue
+        if date and not start.startswith(date):
+            continue
+        if max_price is not None and not any(float(ticket.get("price", 0)) <= max_price for ticket in tickets):
+            continue
+        visible.append(event)
+    return visible
 
 @app.post("/api/bookings")
 def book(d: Booking, u=Depends(role("attendee"))):
