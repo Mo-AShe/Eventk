@@ -148,7 +148,7 @@ const visitor = {
   },
   async login() {
     const creds = input('email', 'Email', 'email') + input('password', 'Password', 'password', '', 'required minlength="8"');
-    return '<section class="auth-page"><h1>Welcome back</h1><article class="auth-card"><p>Log in to continue to your Eventk account.</p>' + form('login', creds, 'Log in', async d => {
+    return '<section class="auth-page"><h1>Welcome back</h1><article class="auth-card"><p>Log in to continue to your Eventk account. Administrator accounts open the full platform dashboard.</p>' + form('login', creds, 'Log in', async d => {
       token = (await api('login', 'POST', d)).token; sessionStorage.setItem('token', token); user = await api('me');
       const next = user.role === 'admin' ? 'home' : user.role === 'attendee' && after || 'home';
       after = null;
@@ -252,6 +252,10 @@ const roles = {
     async home() {
       const d = await api('admin/overview'), s = d.stats;
       return `<div class="page-heading"><div><p class="eyebrow">Platform overview</p><h1>Admin dashboard</h1></div><p>Live totals from Eventk records. Payments are simulated.</p></div>
+        <h2>Website details</h2><section class="stat-grid">
+          ${statCard('Website', 'Eventk')}${statCard('Platform mode', 'Academic demo')}
+          ${statCard('Payment mode', 'Simulated')}${statCard('Registered accounts', s.users)}
+        </section>
         <h2>Accounts</h2><section class="stat-grid">
           ${statCard('Registered users', s.users)}${statCard('Attendees', s.attendees)}
           ${statCard('Organizers', s.organizers)}${statCard('Venue managers', s.venue_managers)}

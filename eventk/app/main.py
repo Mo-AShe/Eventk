@@ -31,6 +31,9 @@ def current_user(authorization: str = Header("")):
     except Exception:
         raise HTTPException(401, "Please log in again")
     p = db.table("profiles").select("*").eq("id", uid).single().execute().data
+    if p["role"] == "administrator":
+        db.table("profiles").update({"role": "admin"}).eq("id", uid).execute()
+        p["role"] = "admin"
     if not p["active"]:
         raise HTTPException(403, "This account is disabled")
     return p
@@ -395,6 +398,9 @@ def admin_events(u=Depends(role("admin"))):
 @app.get("/api/admin/overview")
 def admin_overview(u=Depends(role("admin"))):
     users = db.table("profiles").select("id,full_name,role,created_at").execute().data
+    for profile in users:
+        if profile["role"] == "administrator":
+            profile["role"] = "admin"
     events = db.table("events").select("id,title,status,created_at,organizer_id,category_id,categories(name)").execute().data
     bookings = db.table("bookings").select(
         "id,qty,amount,status,created_at,tickets(name,event_id,events(title)),profiles(full_name)"

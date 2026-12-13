@@ -30,6 +30,9 @@ def current_user(authorization: str = Header("")):
     except Exception:
         raise HTTPException(401, "Please log in again")
     p = db.table("profiles").select("*").eq("id", uid).single().execute().data
+    if p["role"] == "administrator":
+        db.table("profiles").update({"role": "admin"}).eq("id", uid).execute()
+        p["role"] = "admin"
     if not p["active"]:
         raise HTTPException(403, "This account is disabled")
     return p
