@@ -1,4 +1,6 @@
 alter table events add column budget numeric(10,2) not null default 0 check(budget>=0);
+alter table events add column if not exists image_data text default '';
+alter table events add column if not exists image_mime text default '';
 create table reviews(id bigint generated always as identity primary key, user_id uuid not null references profiles, event_id bigint not null references events on delete cascade,
  rating int not null check(rating between 1 and 5), comment text not null default '', created_at timestamptz default now(), unique(user_id,event_id));
 create table notifications(id bigint generated always as identity primary key, user_id uuid not null references profiles on delete cascade,

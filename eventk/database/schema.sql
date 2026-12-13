@@ -10,6 +10,7 @@ create table venues(id bigint generated always as identity primary key, manager_
 create table events(id bigint generated always as identity primary key, organizer_id uuid not null references profiles,
  venue_id bigint not null references venues, category_id bigint not null references categories,
  title text not null, description text not null, image_url text default '',
+ image_data text default '', image_mime text default '',
  starts_at timestamptz not null, ends_at timestamptz not null check(ends_at>starts_at),
  status text not null default 'draft' check(status in('draft','pending','approved','rejected')),
  venue_status text not null default 'pending' check(venue_status in('pending','approved','rejected')),

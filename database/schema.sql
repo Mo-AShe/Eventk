@@ -31,6 +31,8 @@ create table public.events (
     category text not null,
     location text not null,
     image_url text,
+    image_data text,
+    image_mime text,
     starts_at timestamptz not null,
     ends_at timestamptz not null,
     status text not null default 'draft'

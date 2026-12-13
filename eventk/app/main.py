@@ -1,9 +1,10 @@
 import os
+import base64
 from collections import Counter
 from datetime import datetime, timezone
 from dotenv import load_dotenv
-from fastapi import FastAPI, Depends, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Depends, Header, HTTPException, Request, UploadFile, File
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from postgrest.exceptions import APIError
@@ -76,7 +77,6 @@ class Event(BaseModel):
 class Booking(BaseModel):
     ticket_id: int
     qty: int = Field(ge=1, le=10)
-    success: bool
     card_number: str = Field(pattern=r"^[0-9 ]{12,23}$")
 
 @app.post("/api/register")
@@ -174,7 +174,7 @@ def book(d: Booking, u=Depends(role("attendee"))):
         starts_at = starts_at.replace(tzinfo=timezone.utc)
     if starts_at <= datetime.now(timezone.utc):
         raise HTTPException(400, "This event is no longer open for booking")
-    db.rpc("book_ticket", {"p_user": u["id"], "p_ticket": d.ticket_id, "p_qty": d.qty, "p_success": d.success}).execute()
+    db.rpc("book_ticket", {"p_user": u["id"], "p_ticket": d.ticket_id, "p_qty": d.qty, "p_success": True}).execute()
     return {"ok": True}
 
 @app.get("/api/bookings")
@@ -225,6 +225,33 @@ def create_event(d: Event, u=Depends(role("organizer"))):
         db.table("events").delete().eq("id", event_id).execute()
         raise
     return {"ok": True, "id": event_id, "published": False, "status": "pending"}
+
+@app.post("/api/organizer/events/{id}/photo")
+async def upload_event_photo(id: int, photo: UploadFile = File(...), u=Depends(role("organizer"))):
+    owned("events", id, "organizer_id", u)
+    if not photo.content_type or not photo.content_type.startswith("image/"):
+        raise HTTPException(400, "Only image files can be uploaded")
+    data = await photo.read()
+    if not data:
+        raise HTTPException(400, "The photo is empty")
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(400, "The photo must be 5 MB or smaller")
+    db.table("events").update({
+        "image_data": base64.b64encode(data).decode("ascii"),
+        "image_mime": photo.content_type
+    }).eq("id", id).execute()
+    return {"ok": True}
+
+@app.get("/api/events/{id}/photo")
+def event_photo(id: int):
+    rows = db.table("events").select("image_data,image_mime").eq("id", id).execute().data
+    if not rows or not rows[0].get("image_data"):
+        raise HTTPException(404, "Photo not found")
+    try:
+        data = base64.b64decode(rows[0]["image_data"])
+    except Exception:
+        raise HTTPException(404, "Photo not found")
+    return Response(content=data, media_type=rows[0].get("image_mime") or "application/octet-stream")
 
 def editable(id, u):
     e = owned("events", id, "organizer_id", u)

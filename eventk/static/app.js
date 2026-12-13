@@ -4,8 +4,9 @@ let token = sessionStorage.getItem('token'), user = null, opts, forms = {}, acts
 const say = (text, err) => { $('#msg').textContent = text; $('#msg').className = err ? 'err' : ''; };
 
 async function api(path, method = 'GET', body) {
-  const r = await fetch('/api/' + path, {method, body: body && JSON.stringify(body),
-    headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token}});
+  const isForm = body instanceof FormData;
+  const r = await fetch('/api/' + path, {method, body: body && (isForm ? body : JSON.stringify(body)),
+    headers: isForm ? {Authorization: 'Bearer ' + token} : {'Content-Type': 'application/json', Authorization: 'Bearer ' + token}});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(typeof d.detail === 'string' ? d.detail : d.detail?.map(x => `${x.loc.at(-1)}: ${x.msg}`).join(', ') || 'Request failed');
   return d;
@@ -58,8 +59,9 @@ let {filters = {}, cart = null, after = null} = JSON.parse(sessionStorage.getIte
 const getEvents = q => api('events?' + new URLSearchParams(Object.entries(q || {}).filter(x => x[1])));
 const find = (list, id) => { const x = list.find(i => String(i.id) === id); if (!x) throw Error('Not found or no longer available'); return x; };
 const place = e => `${esc(e.venues.name)}, ${esc(e.venues.city)}`;
+const eventPhoto = e => e.image_data ? `/api/events/${e.id}/photo` : '';
 
-const eventCard = e => `${e.image_url ? `<img src="${esc(e.image_url)}" alt="">` : ''}${dateStamp(e.starts_at)}
+const eventCard = e => `${eventPhoto(e) ? `<img src="${esc(eventPhoto(e))}" alt="">` : ''}${dateStamp(e.starts_at)}
   <h3>${esc(e.title)}</h3><p><span class="badge">${esc(e.categories.name)}</span><br>${place(e)}</p>${link('event/' + e.id, 'View details')}`;
 const ticketCard = b => `<h3>${esc(b.tickets.events.title)}</h3><p>${when(b.tickets.events.starts_at)}<br>${esc(b.tickets.events.venues.name)}<br>
   ${esc(b.tickets.name)} × ${b.qty}, total ${b.amount} ${badge(b.status)}</p>${b.digital_tickets.map(t => `<p><code>${t.code}</code></p>`).join('')}`;
@@ -70,12 +72,19 @@ function eventForm(e = {}) {
     select('category_id', 'Category', opts.categories.map(c => [c.id, c.name]), e.category_id) +
     select('venue_id', 'Venue', opts.venues.map(v => [v.id, `${v.name}, ${v.city} (${v.capacity})`]), e.venue_id) +
     input('starts_at', 'Starts', 'datetime-local', local(e.starts_at)) + input('ends_at', 'Ends', 'datetime-local', local(e.ends_at)) +
-    input('image_url', 'Image link (https)', 'url', e.image_url, '') +
+    `<label>Event photo<br><input name="photo" type="file" accept="image/*" ${e.id ? '' : 'required'}></label>` +
+    (e.image_data ? `<img class="event-photo-preview" src="/api/events/${e.id}/photo" alt="Current event photo">` : '') +
     (e.id ? '' :
       input('ticket_name', 'Ticket name', 'text', 'General admission') +
       input('ticket_price', 'Ticket price', 'number', '0', 'min="0" step="0.01" required') +
       input('ticket_quantity', 'Ticket quantity', 'number', '', 'min="1" required'));
   return form('ev', fields, e.id ? 'Save changes' : 'Publish event', async d => {
+    let photo = null;
+    if (d instanceof FormData) {
+      photo = d.get('photo');
+      d = Object.fromEntries([...d.entries()].filter(([key, value]) => key !== 'photo'));
+      delete d.image_url;
+    }
     d.starts_at = new Date(d.starts_at).toISOString(); d.ends_at = new Date(d.ends_at).toISOString();
     if (!e.id) {
       d.tickets = [{
@@ -87,7 +96,12 @@ function eventForm(e = {}) {
       delete d.ticket_price;
       delete d.ticket_quantity;
     }
-    await api('organizer/events' + (e.id ? '/' + e.id : ''), e.id ? 'PUT' : 'POST', d);
+    const result = await api('organizer/events' + (e.id ? '/' + e.id : ''), e.id ? 'PUT' : 'POST', d);
+    if (photo && photo.size) {
+      const photoForm = new FormData();
+      photoForm.append('photo', photo);
+      await api(`organizer/events/${e.id || result.id}/photo`, 'POST', photoForm);
+    }
     e.id ? await render() : go('explore');
   });
 }
@@ -128,7 +142,7 @@ const visitor = {
     const e = find(await getEvents(), id);
     const canBook = !user || user.role === 'attendee';
     const said = await api(`events/${e.id}/reviews`);
-    return `<article>${e.image_url ? `<img src="${esc(e.image_url)}" alt="">` : ''}${dateStamp(e.starts_at)}<h1>${esc(e.title)}</h1>
+    return `<article>${eventPhoto(e) ? `<img src="${esc(eventPhoto(e))}" alt="">` : ''}${dateStamp(e.starts_at)}<h1>${esc(e.title)}</h1>
       <p>${place(e)}<br>${esc(e.venues.address)}</p><p>${esc(e.description)}</p>${e.tickets.map(t => `<p><b>${esc(t.name)}</b>: ${t.price} (${t.quantity - t.sold} left)</p>`).join('')}
       ${canBook ? button('Book now', () => { if (user) return go('book/' + id); after = 'book/' + id; go('login'); }) : ''}<h2>Reviews</h2>${said.map(r => `<p>${'★'.repeat(r.rating)} ${esc(r.profiles.full_name)}: ${esc(r.comment)}</p>`).join('') || '<p>No reviews yet.</p>'}</article>`;
   },
@@ -176,11 +190,9 @@ const roles = {
     async pay() {
       if (!cart) return roles.attendee.summary();
       return '<h1>Step 3 of 3: virtual payment</h1><article><p>No real money is used.</p>' + form('pay',
-        input('card_number', 'Credit card number', 'text', '', 'required minlength="12" maxlength="23" pattern="[0-9 ]+" inputmode="numeric" autocomplete="cc-number"') +
-        select('success', 'Simulated result', [['true', 'Success'], ['false', 'Failure']]), 'Pay now', async d => {
-          const ok = d.success === 'true';
-          await api('bookings', 'POST', {ticket_id: cart.ticket.id, qty: cart.qty, success: ok, card_number: d.card_number});
-          if (!ok) throw Error('Payment failed (simulated). No tickets were booked.');
+        input('card_number', 'Credit card number', 'text', '', 'required minlength="12" maxlength="23" pattern="[0-9 ]+" inputmode="numeric" autocomplete="cc-number"'),
+        'Pay now', async d => {
+          await api('bookings', 'POST', {ticket_id: cart.ticket.id, qty: cart.qty, card_number: d.card_number});
           cart = null; go('done');
         }) + '</article>';
     },
@@ -512,7 +524,8 @@ async function render() {
 }
 document.addEventListener('submit', async e => {
   e.preventDefault();
-  const f = e.target, b = e.submitter, data = Object.fromEntries(new FormData(f));
+  const f = e.target, b = e.submitter;
+  const data = f.querySelector('input[type="file"]') ? new FormData(f) : Object.fromEntries(new FormData(f));
   b.disabled = true;
   await run(() => forms[f.dataset.id](data), f.dataset.id === 'search' ? '' : 'Done');
   b.disabled = false;
