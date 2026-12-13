@@ -151,7 +151,7 @@ def book(d: Booking, u=Depends(role("attendee"))):
         raise HTTPException(404, "Event not found")
     current = event[0]
     if current["status"] != "approved" or current["venue_status"] != "approved":
-        raise HTTPException(400, "This event is not open for booking until venue and admin approval")
+        raise HTTPException(400, "This event is not open for booking until venue approval")
     starts_at = datetime.fromisoformat(current["starts_at"].replace("Z", "+00:00"))
     if starts_at.tzinfo is None:
         starts_at = starts_at.replace(tzinfo=timezone.utc)
@@ -303,7 +303,9 @@ def venue_decision(id: int, decision: str, u=Depends(role("venue_manager"))):
     if rows[0]["status"] != "pending" or rows[0]["venue_status"] != "pending" or decision not in ("approved", "rejected"):
         raise HTTPException(400, "This request cannot be changed")
     values = {"venue_status": decision}
-    if decision == "rejected":
+    if decision == "approved":
+        values["status"] = "approved"
+    else:
         values["status"] = "rejected"
     db.table("events").update(values).eq("id", id).execute()
     return {"ok": True}
@@ -317,23 +319,28 @@ def admin(u=Depends(role("admin"))):
         "Published events": sum(e["status"] == "approved" for e in evs),
         "Paid bookings": len(paid), "Virtual revenue": round(sum(p["amount"] for p in paid), 2)}}
 
+class EventRejection(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
 @app.post("/api/admin/events/{id}/{decision}")
-def admin_decision(id: int, decision: str, u=Depends(role("admin"))):
-    if decision not in ("approved", "rejected"):
-        raise HTTPException(400, "Unknown decision")
+def admin_decision(id: int, decision: str, d: EventRejection, u=Depends(role("admin"))):
+    if decision != "rejected":
+        raise HTTPException(400, "Administrators can only stop events")
     event = db.table("events").select("status,venue_status").eq("id", id).execute().data
     if not event:
         raise HTTPException(404, "Event not found")
     current = event[0]
-    if current["status"] != "pending":
+    if current["status"] not in ("pending", "approved"):
         raise HTTPException(400, f"This event is already {current['status']}. Refresh the dashboard.")
-    if decision == "approved" and current["venue_status"] != "approved":
-        raise HTTPException(400, "The venue manager must approve this event before admin approval")
-    query = db.table("events").update({"status": decision}).eq("id", id).eq("status", "pending")
-    if decision == "approved":
-        query = query.eq("venue_status", "approved")
-    if not query.execute().data:
-        raise HTTPException(400, "The venue must approve first, and the event must be pending")
+    reason = d.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(400, "A rejection reason is required")
+    rows = db.table("events").update({
+        "status": "rejected",
+        "rejection_reason": reason
+    }).eq("id", id).in_("status", ["pending", "approved"]).execute().data
+    if not rows:
+        raise HTTPException(409, "The event changed while it was being moderated")
     return {"ok": True}
 
 class UserChange(BaseModel):

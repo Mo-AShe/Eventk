@@ -171,7 +171,7 @@ def book(d: Booking, u=Depends(role("attendee"))):
         raise HTTPException(404, "Event not found")
     current = event[0]
     if current["status"] != "approved" or current["venue_status"] != "approved":
-        raise HTTPException(400, "This event is not open for booking until venue and admin approval")
+        raise HTTPException(400, "This event is not open for booking until venue approval")
     starts_at = datetime.fromisoformat(current["starts_at"].replace("Z", "+00:00"))
     if starts_at.tzinfo is None:
         starts_at = starts_at.replace(tzinfo=timezone.utc)
@@ -323,7 +323,9 @@ def venue_decision(id: int, decision: str, u=Depends(role("venue_manager"))):
     if rows[0]["status"] != "pending" or rows[0]["venue_status"] != "pending" or decision not in ("approved", "rejected"):
         raise HTTPException(400, "This request cannot be changed")
     values = {"venue_status": decision}
-    if decision == "rejected":
+    if decision == "approved":
+        values["status"] = "approved"
+    else:
         values["status"] = "rejected"
     db.table("events").update(values).eq("id", id).execute()
     return {"ok": True}
@@ -489,49 +491,43 @@ class EventDecision(BaseModel):
 
 @app.post("/api/admin/events/{id}/{decision}")
 def admin_decision(id: int, decision: str, d: EventDecision | None = None, u=Depends(role("admin"))):
-    if decision not in ("approved", "rejected"):
-        raise HTTPException(400, "Unknown decision")
+    if decision != "rejected":
+        raise HTTPException(400, "Administrators can only stop events")
     event = db.table("events").select("status,venue_status").eq("id", id).execute().data
     if not event:
         raise HTTPException(404, "Event not found")
     current = event[0]
-    if current["status"] != "pending":
+    if current["status"] not in ("pending", "approved"):
         raise HTTPException(400, f"This event is already {current['status']}. Refresh the dashboard.")
-    if decision == "approved" and current["venue_status"] != "approved":
-        raise HTTPException(400, "The venue manager must approve this event before admin approval")
     reason = (d.reason if d else "").strip()
-    if decision == "rejected" and len(reason) < 3:
+    if len(reason) < 3:
         raise HTTPException(400, "A rejection reason is required")
     query = db.table("events").update({
-        "status": decision,
-        "rejection_reason": reason if decision == "rejected" else None
-    }).eq("id", id).eq("status", "pending")
-    if decision == "approved":
-        query = query.eq("venue_status", "approved")
+        "status": "rejected",
+        "rejection_reason": reason
+    }).eq("id", id).in_("status", ["pending", "approved"])
     if not query.execute().data:
-        raise HTTPException(400, "The venue must approve first, and the event must be pending")
+        raise HTTPException(409, "The event changed while it was being stopped")
     return {"ok": True}
 
 class EventModerationChange(BaseModel):
-    status: str = Field(pattern="^(approved|rejected)$")
+    status: str = Field(pattern="^rejected$")
     reason: str = Field("", max_length=1000)
 
 @app.put("/api/admin/events/{id}")
 def change_event_status(id: int, d: EventModerationChange, u=Depends(role("admin"))):
     reason = d.reason.strip()
-    if d.status == "rejected" and len(reason) < 3:
+    if len(reason) < 3:
         raise HTTPException(400, "A rejection reason is required")
     event = db.table("events").select("status,venue_status").eq("id", id).execute().data
     if not event:
         raise HTTPException(404, "Event not found")
     old = event[0]
-    if old["status"] == "draft":
-        raise HTTPException(400, "Draft events cannot be moderated")
-    if d.status == "approved" and old["venue_status"] != "approved":
-        raise HTTPException(400, "The venue must approve before the event can be approved")
+    if old["status"] not in ("pending", "approved"):
+        raise HTTPException(400, "Only pending or published events can be stopped")
     rows = db.table("events").update({
-        "status": d.status,
-        "rejection_reason": reason if d.status == "rejected" else None
+        "status": "rejected",
+        "rejection_reason": reason
     }).eq("id", id).eq("status", old["status"]).select("id").execute().data
     if not rows:
         raise HTTPException(409, "The event changed while it was being moderated")

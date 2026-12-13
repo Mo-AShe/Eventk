@@ -110,22 +110,13 @@ const venueForm = (v = {}) => form('v', input('name', 'Name', 'text', v.name) + 
   input('facilities', 'Facilities', 'text', v.facilities, '') + select('available', 'Availability', [['true', 'Available'], ['false', 'Unavailable']], String(v.available ?? true)),
   v.id ? 'Save venue' : 'Add venue', x => act('manager/venues' + (v.id ? '/' + v.id : ''), v.id ? 'PUT' : 'POST', x)());
 const decide = (base, e) => ['approved', 'rejected'].map(s => button(s === 'approved' ? 'Approve' : 'Reject', act(`${base}/${e.id}/${s}`, 'POST'), `Mark as ${s}?`)).join('');
-const adminDecide = e => (e.venue_status === 'approved'
-  ? button('Approve', async () => {
-      const latest = (await api('admin/events')).find(item => String(item.id) === String(e.id));
-      if (!latest) throw Error('Event not found.');
-      if (latest.status !== 'pending') throw Error(`This event is already ${latest.status}. Refresh and try again.`);
-      if (latest.venue_status !== 'approved') throw Error('The venue manager must approve this event before admin approval.');
-      await api(`admin/events/${latest.id}/approved`, 'POST', {});
-      await render();
-    }, 'Approve this event?')
-  : '<button type="button" disabled title="Waiting for venue manager approval">Venue approval required</button>') + button('Reject', async () => {
+const adminDecide = e => button('Stop event', async () => {
   const reason = prompt('Provide a reason for rejecting this event:');
   if (reason === null) return;
   if (reason.trim().length < 3) throw Error('Enter a rejection reason of at least 3 characters.');
   await api(`admin/events/${e.id}/rejected`, 'POST', {reason: reason.trim()});
   await render();
-}, 'Reject this event?');
+}, 'Stop this event?');
 
 const visitor = {
   async home() {
@@ -312,26 +303,21 @@ const roles = {
         (!f.status || e.status === f.status));
       const fields = input('q', 'Search title, organizer or description', 'search', f.q, '') +
         select('status', 'Event status', [['', 'All submitted events'], ['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected']], f.status);
-      return '<h1>Event moderation</h1><p>Submitted events include pending, approved and rejected records.</p>' + filterForm('events', fields) +
+      return '<h1>Event control</h1><p>The administrator can stop pending or published events with a reason. Venue approval publishes events.</p>' + filterForm('events', fields) +
         table(['Event', 'Organizer', 'Schedule & venue', 'Status', 'Review & history', 'Action'], list.map(e => {
           const organizer = e.profiles || {}, venue = e.venues || {}, category = e.categories || {};
           const tickets = (e.tickets || []).map(t => `<li>${esc(t.name)} · ${esc(t.price)} · ${esc(t.sold)}/${esc(t.quantity)} sold</li>`).join('');
           const detail = `<details><summary>Full event details</summary><p>${esc(e.description)}</p><p>Category: ${esc(category.name || 'Uncategorized')}</p><p>Address: ${esc(venue.address || '')}, capacity ${esc(venue.capacity ?? '')}</p><p>Venue approval: ${badge(e.venue_status)}</p><p>Submitted: ${esc(when(e.created_at))}</p>${e.rejection_reason ? `<p>Rejection reason: ${esc(e.rejection_reason)}</p>` : ''}<h4>Ticket types</h4><ul>${tickets || '<li>No ticket types recorded.</li>'}</ul><p class="muted">Status history is not stored by the current database schema.</p></details>`;
           let action = '<span class="muted">No moderation action</span>';
           if (e.status === 'pending') action = adminDecide(e);
-          else if (e.status === 'rejected') action = e.venue_status === 'approved'
-            ? button('Approve event', async () => {
-                await api(`admin/events/${e.id}`, 'PUT', {status: 'approved', reason: ''});
-                await render();
-              }, 'Approve this previously rejected event?')
-            : '<button type="button" disabled title="Waiting for venue manager approval">Venue approval required</button>';
-          else if (e.status === 'approved') action = button('Reject event', async () => {
+          else if (e.status === 'rejected') action = '<span class="muted">Stopped by administrator</span>';
+          else if (e.status === 'approved') action = button('Stop event', async () => {
             const reason = prompt('Provide a reason for rejecting this event:');
             if (reason === null) return;
             if (reason.trim().length < 3) throw Error('Enter a rejection reason of at least 3 characters.');
             await api(`admin/events/${e.id}`, 'PUT', {status: 'rejected', reason: reason.trim()});
             await render();
-          }, 'Change the status of this approved event?');
+          }, 'Stop this event and provide a reason?');
           return [esc(e.title), `${esc(organizer.full_name || 'Unknown organizer')}<br>${esc(organizer.email || '')}`,
             `${esc(when(e.starts_at))}<br>${esc(venue.name || 'Unknown venue')} · ${esc(venue.city || '')}`,
             `${badge(e.status)}<br>${badge(e.venue_status)}`, detail, action];
