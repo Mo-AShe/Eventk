@@ -496,7 +496,7 @@ def admin_decision(id: int, decision: str, d: EventDecision | None = None, u=Dep
         raise HTTPException(404, "Event not found")
     current = event[0]
     if current["status"] != "pending":
-        raise HTTPException(400, "Only pending events can be moderated")
+        raise HTTPException(400, f"This event is already {current['status']}. Refresh the dashboard.")
     if decision == "approved" and current["venue_status"] != "approved":
         raise HTTPException(400, "The venue manager must approve this event before admin approval")
     reason = (d.reason if d else "").strip()

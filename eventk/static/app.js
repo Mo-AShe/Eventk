@@ -112,7 +112,11 @@ const venueForm = (v = {}) => form('v', input('name', 'Name', 'text', v.name) + 
 const decide = (base, e) => ['approved', 'rejected'].map(s => button(s === 'approved' ? 'Approve' : 'Reject', act(`${base}/${e.id}/${s}`, 'POST'), `Mark as ${s}?`)).join('');
 const adminDecide = e => (e.venue_status === 'approved'
   ? button('Approve', async () => {
-      await api(`admin/events/${e.id}/approved`, 'POST', {});
+      const latest = (await api('admin/events')).find(item => String(item.id) === String(e.id));
+      if (!latest) throw Error('Event not found.');
+      if (latest.status !== 'pending') throw Error(`This event is already ${latest.status}. Refresh and try again.`);
+      if (latest.venue_status !== 'approved') throw Error('The venue manager must approve this event before admin approval.');
+      await api(`admin/events/${latest.id}/approved`, 'POST', {});
       await render();
     }, 'Approve this event?')
   : '<button type="button" disabled title="Waiting for venue manager approval">Venue approval required</button>') + button('Reject', async () => {
