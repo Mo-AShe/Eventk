@@ -128,15 +128,20 @@ const visitor = {
     const fields = input('q', 'Search', 'text', filters.q, '') + input('city', 'City', 'text', filters.city, '') +
       select('category', 'Category', [['', 'All'], ...opts.categories.map(c => [c.id, c.name])], filters.category) +
       input('date', 'Date', 'date', filters.date, '') + input('max_price', 'Maximum price', 'number', filters.max_price, 'min="0"');
-    return '<h1>Explore events</h1>' + form('search', fields, 'Search', async d => { filters = d; save(); await render(); }) + grid(await getEvents(filters), eventCard);
+    const rated = e => {
+      const r = e.reviews || [];
+      return eventCard(e) + `<p>${r.length ? `★ ${(r.reduce((sum, x) => sum + x.rating, 0) / r.length).toFixed(1)} (${r.length})` : 'No reviews yet'}</p>`;
+    };
+    return '<h1>Explore events</h1>' + form('search', fields, 'Search', async d => { filters = d; save(); await render(); }) + grid(await getEvents(filters), eventCard) +
+      '<h2>Past events</h2>' + grid(await api('events?past=true'), rated);
   },
   async categories() {
     return '<h1>Categories</h1>' + grid(opts.categories, c => `<h3>${esc(c.name)}</h3>` + button('Show events', () => { filters = {category: c.id}; go('explore'); }));
   },
   async about() { return '<h1>About Eventk</h1><p>Eventk connects attendees, organizers and venues. This is an academic project: all payments are simulated.</p>'; },
   async event(id) {
-    const e = find(await getEvents(), id);
-    const canBook = !user || user.role === 'attendee';
+    const e = await api('events/' + encodeURIComponent(id));
+    const canBook = (!user || user.role === 'attendee') && new Date(e.starts_at) > new Date();
     const said = await api(`events/${e.id}/reviews`);
     return `<article>${eventPhoto(e) ? `<img src="${esc(eventPhoto(e))}" alt="">` : ''}${dateStamp(e.starts_at)}<h1>${esc(e.title)}</h1>
       <p>${place(e)}<br>${esc(e.venues.address)}</p><p>${esc(e.description)}</p>${e.tickets.map(t => `<p><b>${esc(t.name)}</b>: ${t.price} (${t.quantity - t.sold} left)</p>`).join('')}

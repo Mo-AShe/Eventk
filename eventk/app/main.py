@@ -132,8 +132,8 @@ def options():
             "venues": db.table("venues").select("*").eq("available", True).execute().data}
 
 @app.get("/api/events")
-def events(q: str = "", city: str = "", category: str = "", date: str = "", max_price: float | None = None, tz_offset: int = 0):
-    rows = db.table("events").select(EVENT).eq("status", "approved").eq("venue_status", "approved").order("starts_at").execute().data
+def events(q: str = "", city: str = "", category: str = "", date: str = "", max_price: float | None = None, tz_offset: int = 0, past: bool = False):
+    rows = db.table("events").select(EVENT + (", reviews(rating)" if past else "")).eq("status", "approved").eq("venue_status", "approved").order("starts_at", desc=past).execute().data
     visible = []
     for event in rows:
         status = event.get("status")
@@ -147,7 +147,10 @@ def events(q: str = "", city: str = "", category: str = "", date: str = "", max_
                 start_at = start_at.replace(tzinfo=timezone.utc)
         except (TypeError, ValueError):
             continue
-        if start_at <= datetime.now(timezone.utc):
+        if past:
+            if datetime.fromisoformat(event["ends_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc):
+                continue
+        elif start_at <= datetime.now(timezone.utc):
             continue
         venue = event.get("venues") or {}
         tickets = event.get("tickets") or []
@@ -620,6 +623,14 @@ def notifications(u=Depends(current_user)):
 def read_notifications(u=Depends(current_user)):
     db.table("notifications").update({"read": True}).eq("user_id", u["id"]).execute()
     return {"ok": True}
+
+@app.get("/api/events/{id}")
+def event_detail(id: int):
+    """A published event, including ones that are over, so its reviews stay visible."""
+    rows = db.table("events").select(EVENT).eq("id", id).eq("status", "approved").eq("venue_status", "approved").execute().data
+    if not rows:
+        raise HTTPException(404, "Event not found")
+    return rows[0]
 
 @app.get("/api/events/{id}/reviews")
 def event_reviews(id: int):
