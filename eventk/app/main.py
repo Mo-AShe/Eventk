@@ -2,6 +2,7 @@ import os
 import base64
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, UploadFile, File
 from fastapi.responses import JSONResponse, Response
@@ -250,8 +251,8 @@ async def upload_event_photo(id: int, photo: UploadFile = File(...), u=Depends(r
     data = await photo.read()
     if not data:
         raise HTTPException(400, "The photo is empty")
-    if len(data) > 5 * 1024 * 1024:
-        raise HTTPException(400, "The photo must be 5 MB or smaller")
+    if len(data) > 4 * 1024 * 1024:
+        raise HTTPException(400, "The photo must be 4 MB or smaller")
     mime = image_type(data)
     if not mime:
         raise HTTPException(400, "Only JPEG, PNG or WebP photos can be uploaded")
@@ -764,4 +765,4 @@ def records(u=Depends(role("admin"))):
         ).order("created_at", desc=True).execute().data
     }
 
-app.mount("/", StaticFiles(directory="static", html=True))
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "static", html=True))
