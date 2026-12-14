@@ -45,6 +45,7 @@ const chart = (title, items) => {
   return `<section class="admin-chart"><h3>${esc(title)}</h3>${rows || '<p class="empty-state">No data available yet.</p>'}</section>`;
 };
 const statCard = (label, value, note = '', action = '') => `<article class="stat-card"><span>${esc(label)}</span><strong>${esc(value)}</strong>${note ? `<small>${esc(note)}</small>` : ''}${action}</article>`;
+const money = v => 'EGP ' + Number(v || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const when = d => new Date(d).toLocaleString();
 const local = d => d ? new Date(new Date(d) - new Date(d).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '';
 const badge = s => `<span class="badge ${s}">${s}</span>`;
@@ -65,7 +66,7 @@ const eventPhoto = e => e.image_mime ? `/api/events/${e.id}/photo` : '';
 const eventCard = e => `${eventPhoto(e) ? `<img src="${esc(eventPhoto(e))}" alt="">` : ''}${dateStamp(e.starts_at)}
   <h3>${esc(e.title)}</h3><p><span class="badge">${esc(e.categories.name)}</span><br>${place(e)}</p>${link('event/' + e.id, 'View details')}`;
 const ticketCard = b => `<h3>${esc(b.tickets.events.title)}</h3><p>${when(b.tickets.events.starts_at)}<br>${esc(b.tickets.events.venues.name)}<br>
-  ${esc(b.tickets.name)} × ${b.qty}, total ${b.amount} ${badge(b.status)}</p>${b.digital_tickets.map(t => `<p><code>${t.code}</code></p>`).join('')}`;
+  ${esc(b.tickets.name)} × ${b.qty}, total ${money(b.amount)} ${badge(b.status)}</p>${b.digital_tickets.map(t => `<p><code>${t.code}</code></p>`).join('')}`;
 
 function eventForm(e = {}) {
   const fields = input('title', 'Title', 'text', e.title) +
@@ -77,7 +78,7 @@ function eventForm(e = {}) {
     (e.image_mime ? `<img class="event-photo-preview" src="/api/events/${e.id}/photo" alt="Current event photo">` : '') +
     (e.id ? '' :
       input('ticket_name', 'Ticket name', 'text', 'General admission') +
-      input('ticket_price', 'Ticket price', 'number', '0', 'min="0" step="0.01" required') +
+      input('ticket_price', 'Ticket price (EGP)', 'number', '0', 'min="0" step="0.01" required') +
       input('ticket_quantity', 'Ticket quantity', 'number', '', 'min="1" required'));
   return form('ev', fields, e.id ? 'Save changes' : 'Publish event', async d => {
     let photo = null;
@@ -127,7 +128,7 @@ const visitor = {
   async explore() {
     const fields = input('q', 'Search', 'text', filters.q, '') + input('city', 'City', 'text', filters.city, '') +
       select('category', 'Category', [['', 'All'], ...opts.categories.map(c => [c.id, c.name])], filters.category) +
-      input('date', 'Date', 'date', filters.date, '') + input('max_price', 'Maximum price', 'number', filters.max_price, 'min="0"');
+      input('date', 'Date', 'date', filters.date, '') + input('max_price', 'Maximum price (EGP)', 'number', filters.max_price, 'min="0"');
     const rated = e => {
       const r = e.reviews || [];
       return eventCard(e) + `<p>${r.length ? `★ ${(r.reduce((sum, x) => sum + x.rating, 0) / r.length).toFixed(1)} (${r.length})` : 'No reviews yet'}</p>`;
@@ -144,7 +145,7 @@ const visitor = {
     const canBook = (!user || user.role === 'attendee') && new Date(e.starts_at) > new Date();
     const said = await api(`events/${e.id}/reviews`);
     return `<article>${eventPhoto(e) ? `<img src="${esc(eventPhoto(e))}" alt="">` : ''}${dateStamp(e.starts_at)}<h1>${esc(e.title)}</h1>
-      <p>${place(e)}<br>${esc(e.venues.address)}</p><p>${esc(e.description)}</p>${e.tickets.map(t => `<p><b>${esc(t.name)}</b>: ${t.price} (${t.quantity - t.sold} left)</p>`).join('')}
+      <p>${place(e)}<br>${esc(e.venues.address)}</p><p>${esc(e.description)}</p>${e.tickets.map(t => `<p><b>${esc(t.name)}</b>: ${money(t.price)} (${t.quantity - t.sold} left)</p>`).join('')}
       ${canBook ? button('Book now', () => { if (user) return go('book/' + id); after = 'book/' + id; go('login'); }) : ''}<h2>Reviews</h2>${said.map(r => `<p>${'★'.repeat(r.rating)} ${esc(r.profiles.full_name)}: ${esc(r.comment)}</p>`).join('') || '<p>No reviews yet.</p>'}</article>`;
   },
   async login() {
@@ -178,14 +179,14 @@ const roles = {
       const e = find(await getEvents(), id), open = e.tickets.filter(t => t.quantity > t.sold);
       if (!open.length) return '<h1>Sold out</h1>' + link('explore', 'Find another event');
       return `<h1>Step 1 of 3: select tickets</h1><article><h3>${esc(e.title)}</h3>` + form('pick',
-        select('ticket', 'Ticket type', open.map(t => [t.id, `${t.name}: ${t.price} (${t.quantity - t.sold} left)`])) +
+        select('ticket', 'Ticket type', open.map(t => [t.id, `${t.name}: ${money(t.price)} (${t.quantity - t.sold} left)`])) +
         input('qty', 'Quantity', 'number', 1, 'min="1" max="10" required'), 'Continue', async d => {
           cart = {event: e, ticket: find(open, d.ticket), qty: +d.qty}; go('summary');
         }) + '</article>';
     },
     async summary() {
       if (!cart) return '<h1>No booking in progress</h1>' + link('explore', 'Explore events');
-      return `<h1>Step 2 of 3: booking summary</h1><article><h3>${esc(cart.event.title)}</h3><p>${esc(cart.ticket.name)} × ${cart.qty}<br><b>Total: ${(cart.ticket.price * cart.qty).toFixed(2)}</b></p>
+      return `<h1>Step 2 of 3: booking summary</h1><article><h3>${esc(cart.event.title)}</h3><p>${esc(cart.ticket.name)} × ${cart.qty}<br><b>Total: ${money(cart.ticket.price * cart.qty)}</b></p>
         ${link('pay', 'Continue to payment')} ${link('book/' + cart.event.id, 'Change')}</article>`;
     },
     async pay() {
@@ -213,7 +214,7 @@ const roles = {
         <section class="stat-grid">
           ${statCard('Events', list.length)}
           ${statCard('Tickets sold', list.reduce((n, e) => n + e.sold, 0))}
-          ${statCard('Revenue', list.reduce((n, e) => n + e.revenue, 0).toFixed(2), 'Simulated payments')}
+          ${statCard('Revenue', money(list.reduce((n, e) => n + e.revenue, 0)), 'Simulated payments')}
         </section>`;
     },
     async events() { return '<h1>My events</h1>' + grid(await api('organizer/events'), e => `<h3>${esc(e.title)}</h3><p>${when(e.starts_at)}<br>${badge(e.status)}</p>${link('manage/' + e.id, 'Manage')}`); },
@@ -221,10 +222,10 @@ const roles = {
     async manage(id) {
       const e = find(await api('organizer/events'), id), path = 'organizer/events/' + id, open = ['draft', 'rejected'].includes(e.status);
       const people = await api(path + '/attendees');
-      return `<h1>${esc(e.title)}</h1><p>Event: ${badge(e.status)} Venue: ${badge(e.venue_status)}<br>Sold: ${e.sold}, revenue: ${e.revenue}</p>
+      return `<h1>${esc(e.title)}</h1><p>Event: ${badge(e.status)} Venue: ${badge(e.venue_status)}<br>Sold: ${e.sold}, revenue: ${money(e.revenue)}</p>
         ${open ? button('Submit for approval', act(path + '/submit', 'POST'), 'Submit this event?') : ''}
-        <h2>Tickets</h2>${grid(e.tickets, t => `<h3>${esc(t.name)}</h3>${t.price}, ${t.sold}/${t.quantity} sold`)}
-        ${open ? form('t', input('name', 'Name') + input('price', 'Price', 'number', '', 'min="0" step="0.01" required') + input('quantity', 'Quantity', 'number', '', 'min="1" required'), 'Add ticket type', d => act(path + '/tickets', 'POST', d)()) : ''}
+        <h2>Tickets</h2>${grid(e.tickets, t => `<h3>${esc(t.name)}</h3>${money(t.price)}, ${t.sold}/${t.quantity} sold`)}
+        ${open ? form('t', input('name', 'Name') + input('price', 'Price (EGP)', 'number', '', 'min="0" step="0.01" required') + input('quantity', 'Quantity', 'number', '', 'min="1" required'), 'Add ticket type', d => act(path + '/tickets', 'POST', d)()) : ''}
         <h2>Attendees</h2>${grid(people, r => `<h3>${esc(r.profiles.full_name)}</h3>${esc(r.profiles.email)}<br>${r.qty} × ${esc(r.tickets.name)}`)}
         ${open ? '<h2>Edit event</h2>' + eventForm(e) : ''}`;
     }
@@ -267,7 +268,7 @@ const roles = {
         </section>
         <h2>Bookings & simulated payments</h2><section class="stat-grid">
           ${statCard('Total bookings', s.bookings)}${statCard('Successful payments', s.successful_payments)}
-          ${statCard('Failed payments', s.failed_payments)}${statCard('Simulated revenue', Number(s.virtual_revenue).toFixed(2), 'Successful simulated payments')}
+          ${statCard('Failed payments', s.failed_payments)}${statCard('Simulated revenue', money(s.virtual_revenue), 'Successful simulated payments')}
         </section>
         <h2>Recent platform activity</h2>${table(['Time', 'Activity', 'Details'], d.activity.map(a => [
           esc(when(a.created_at)), esc(a.type), esc(a.detail)
@@ -277,7 +278,7 @@ const roles = {
           ${chart('Events by category', d.events_by_category)}
           ${chart('Events by status', d.events_by_status)}
           ${chart('Bookings by month', d.bookings_over_time)}
-          ${chart('Simulated revenue by month', d.revenue_over_time)}
+          ${chart('Simulated revenue by month (EGP)', d.revenue_over_time)}
           ${chart('Most popular events · tickets sold', d.popular_events)}
           ${chart('Organizer activity · events', d.organizer_activity)}
         </div>`;
@@ -312,7 +313,7 @@ const roles = {
       return '<h1>Event control</h1><p>The administrator can stop pending or published events with a reason. Venue approval publishes events.</p>' + filterForm('events', fields) +
         table(['Event', 'Organizer', 'Schedule & venue', 'Status', 'Review & history', 'Action'], list.map(e => {
           const organizer = e.profiles || {}, venue = e.venues || {}, category = e.categories || {};
-          const tickets = (e.tickets || []).map(t => `<li>${esc(t.name)} · ${esc(t.price)} · ${esc(t.sold)}/${esc(t.quantity)} sold</li>`).join('');
+          const tickets = (e.tickets || []).map(t => `<li>${esc(t.name)} · ${money(t.price)} · ${esc(t.sold)}/${esc(t.quantity)} sold</li>`).join('');
           const detail = `<details><summary>Full event details</summary><p>${esc(e.description)}</p><p>Category: ${esc(category.name || 'Uncategorized')}</p><p>Address: ${esc(venue.address || '')}, capacity ${esc(venue.capacity ?? '')}</p><p>Venue approval: ${badge(e.venue_status)}</p><p>Submitted: ${esc(when(e.created_at))}</p>${e.rejection_reason ? `<p>Rejection reason: ${esc(e.rejection_reason)}</p>` : ''}<h4>Ticket types</h4><ul>${tickets || '<li>No ticket types recorded.</li>'}</ul><p class="muted">Status history is not stored by the current database schema.</p></details>`;
           let action = '<span class="muted">No moderation action</span>';
           if (e.status === 'pending') action = adminDecide(e);
@@ -379,16 +380,16 @@ Object.assign(roles.organizer, {
   },
   async requests() { return '<h1>Venue requests</h1>' + grid((await api('organizer/events')).filter(e => e.status !== 'draft'), e => row(e.title, `${esc(e.venues.name)} ${badge(e.venue_status)}`)); },
   async finance() {
-    return '<h1>Finance and expenses</h1>' + grid(await finances(), e => row(e.title, `<p>Revenue ${e.revenue}, spent ${e.spent}, profit ${(e.revenue - e.spent).toFixed(2)}<br>Budget left ${(e.budget - e.spent).toFixed(2)}</p>
-      ${e.expenses.map(x => `<p>${esc(x.label)}: ${x.amount}</p>`).join('')}` +
-      form('b' + e.id, input('budget', 'Budget', 'number', e.budget, 'min="0" step="0.01" required'), 'Save budget', d => act(`organizer/events/${e.id}/budget`, 'PUT', d)()) +
-      form('x' + e.id, input('label', 'Expense') + input('amount', 'Amount', 'number', '', 'min="0.01" step="0.01" required'), 'Add expense', d => act(`organizer/events/${e.id}/expenses`, 'POST', d)())));
+    return '<h1>Finance and expenses</h1>' + grid(await finances(), e => row(e.title, `<p>Revenue ${money(e.revenue)}, spent ${money(e.spent)}, profit ${money(e.revenue - e.spent)}<br>Budget left ${money(e.budget - e.spent)}</p>
+      ${e.expenses.map(x => `<p>${esc(x.label)}: ${money(x.amount)}</p>`).join('')}` +
+      form('b' + e.id, input('budget', 'Budget (EGP)', 'number', e.budget, 'min="0" step="0.01" required'), 'Save budget', d => act(`organizer/events/${e.id}/budget`, 'PUT', d)()) +
+      form('x' + e.id, input('label', 'Expense') + input('amount', 'Amount (EGP)', 'number', '', 'min="0.01" step="0.01" required'), 'Add expense', d => act(`organizer/events/${e.id}/expenses`, 'POST', d)())));
   },
   async analytics() {
     const data = await finances();
     return '<h1>Analytics</h1><div class="chart-grid">' +
       chart('Tickets sold', data.map(e => [e.title, e.sold])) +
-      chart('Revenue', data.map(e => [e.title, e.revenue])) + '</div>';
+      chart('Revenue (EGP)', data.map(e => [e.title, e.revenue])) + '</div>';
   },
   async reviews() { return '<h1>Reviews</h1>' + grid((await api('reviews')).reviews, reviewCard); }
 });
@@ -432,7 +433,7 @@ Object.assign(roles.admin, {
         return [`${esc(b.tickets?.events?.title || 'Unknown event')}<br>${esc(b.tickets?.name || 'Unknown ticket')}`,
           `${esc(b.profiles?.full_name || 'Unknown attendee')}<br>${esc(b.profiles?.email || '')}`,
           esc(b.qty), badge(b.status),
-          payment ? `${badge(payment.status)}<br>${esc(payment.amount)} (simulated)` : '<span class="muted">No payment record</span>',
+          payment ? `${badge(payment.status)}<br>${money(payment.amount)} (simulated)` : '<span class="muted">No payment record</span>',
           esc(when(b.created_at))];
       }), 'No bookings match these filters.');
   },
@@ -450,7 +451,7 @@ Object.assign(roles.admin, {
         const payment = paymentFor(b);
         return [esc(b.tickets?.events?.title || 'Unknown event'),
           `${esc(b.profiles?.full_name || 'Unknown attendee')}<br>${esc(b.profiles?.email || '')}`,
-          payment ? esc(payment.amount) : '—', payment ? badge(payment.status) : '<span class="muted">No payment record</span>',
+          payment ? money(payment.amount) : '—', payment ? badge(payment.status) : '<span class="muted">No payment record</span>',
           badge(b.status), esc(when(payment?.created_at || b.created_at))];
       }), 'No payments match these filters.');
   },
@@ -482,7 +483,7 @@ Object.assign(roles.admin, {
         ${chart('Events by category', d.events_by_category)}
         ${chart('Events by status', d.events_by_status)}
         ${chart('Bookings over time', d.bookings_over_time)}
-        ${chart('Simulated revenue over time', d.revenue_over_time)}
+        ${chart('Simulated revenue over time (EGP)', d.revenue_over_time)}
         ${chart('Most popular events · tickets sold', d.popular_events)}
         ${chart('Organizer activity · events', d.organizer_activity)}
       </div>`;
