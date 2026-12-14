@@ -56,10 +56,11 @@ const save = () => sessionStorage.setItem('state', JSON.stringify({filters, cart
 const go = h => { save(); location.href = url(h); };
 const link = (h, text, cls = 'button') => `<a class="${cls}" href="${url(h)}">${text}</a>`;
 let {filters = {}, cart = null, after = null} = JSON.parse(sessionStorage.getItem('state') || '{}'), seq = 0;
-const getEvents = q => api('events?' + new URLSearchParams(Object.entries(q || {}).filter(x => x[1])));
+const getEvents = q => api('events?' + new URLSearchParams([...Object.entries(q || {}).filter(x => x[1]),
+  ...(q?.date ? [['tz_offset', new Date(q.date + 'T12:00').getTimezoneOffset()]] : [])]));
 const find = (list, id) => { const x = list.find(i => String(i.id) === id); if (!x) throw Error('Not found or no longer available'); return x; };
 const place = e => `${esc(e.venues.name)}, ${esc(e.venues.city)}`;
-const eventPhoto = e => e.image_data ? `/api/events/${e.id}/photo` : '';
+const eventPhoto = e => e.image_mime ? `/api/events/${e.id}/photo` : '';
 
 const eventCard = e => `${eventPhoto(e) ? `<img src="${esc(eventPhoto(e))}" alt="">` : ''}${dateStamp(e.starts_at)}
   <h3>${esc(e.title)}</h3><p><span class="badge">${esc(e.categories.name)}</span><br>${place(e)}</p>${link('event/' + e.id, 'View details')}`;
@@ -72,8 +73,8 @@ function eventForm(e = {}) {
     select('category_id', 'Category', opts.categories.map(c => [c.id, c.name]), e.category_id) +
     select('venue_id', 'Venue', opts.venues.map(v => [v.id, `${v.name}, ${v.city} (${v.capacity})`]), e.venue_id) +
     input('starts_at', 'Starts', 'datetime-local', local(e.starts_at)) + input('ends_at', 'Ends', 'datetime-local', local(e.ends_at)) +
-    `<label>Event photo<br><input name="photo" type="file" accept="image/*" ${e.id ? '' : 'required'}></label>` +
-    (e.image_data ? `<img class="event-photo-preview" src="/api/events/${e.id}/photo" alt="Current event photo">` : '') +
+    `<label>Event photo<br><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" ${e.id ? '' : 'required'}></label>` +
+    (e.image_mime ? `<img class="event-photo-preview" src="/api/events/${e.id}/photo" alt="Current event photo">` : '') +
     (e.id ? '' :
       input('ticket_name', 'Ticket name', 'text', 'General admission') +
       input('ticket_price', 'Ticket price', 'number', '0', 'min="0" step="0.01" required') +
@@ -184,7 +185,7 @@ const roles = {
     },
     async pay() {
       if (!cart) return roles.attendee.summary();
-      return '<h1>Step 3 of 3: virtual payment</h1><article><p>No real money is used.</p>' + form('pay',
+      return '<h1>Step 3 of 3: virtual payment</h1><article><p>No real money is used. Do not enter a real card number.</p>' + form('pay',
         input('card_number', 'Credit card number', 'text', '', 'required minlength="12" maxlength="23" pattern="[0-9 ]+" inputmode="numeric" autocomplete="cc-number"'),
         'Pay now', async d => {
           await api('bookings', 'POST', {ticket_id: cart.ticket.id, qty: cart.qty, card_number: d.card_number});
@@ -240,7 +241,7 @@ const roles = {
       const list = (await api('manager')).requests.filter(e => e.venue_status === 'pending' && e.status === 'pending');
       return '<h1>Booking requests</h1>' + grid(list, e => `<h3>${esc(e.title)}</h3><p>${esc(e.venues.name)}<br>${when(e.starts_at)} to ${when(e.ends_at)}</p>${decide('manager/events', e)}`);
     },
-    async schedule() { return '<h1>Scheduled events</h1>' + grid((await api('manager')).requests.filter(e => e.venue_status === 'approved'), e => `${dateStamp(e.starts_at)}<h3>${esc(e.title)}</h3>${esc(e.venues.name)} ${badge(e.status)}`); }
+    async schedule() { return '<h1>Scheduled events</h1>' + grid((await api('manager')).requests.filter(e => e.venue_status === 'approved' && e.status === 'approved'), e => `${dateStamp(e.starts_at)}<h3>${esc(e.title)}</h3>${esc(e.venues.name)} ${badge(e.status)}`); }
   },
   admin: {
     profile,
@@ -390,7 +391,7 @@ Object.assign(roles.organizer, {
 roles.venue_manager.calendar = async () => {
   const d = await api('manager');
   return '<h1>Availability calendar</h1>' + grid(d.venues, v => row(v.name, `${badge(v.available ? 'approved' : 'rejected').replace(/>\w+</, v.available ? '>available<' : '>unavailable<')}` +
-    d.requests.filter(e => e.venue_id === v.id && e.venue_status === 'approved').map(e => `<p>${when(e.starts_at)} to ${when(e.ends_at)}: ${esc(e.title)}</p>`).join('') + link('venue/' + v.id, 'Change availability')));
+    d.requests.filter(e => e.venue_id === v.id && e.venue_status === 'approved' && e.status === 'approved').map(e => `<p>${when(e.starts_at)} to ${when(e.ends_at)}: ${esc(e.title)}</p>`).join('') + link('venue/' + v.id, 'Change availability')));
 };
 
 const records = () => api('admin/records');

@@ -1,7 +1,7 @@
 import os
 import base64
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, UploadFile, File
 from fastapi.responses import JSONResponse, Response
@@ -14,7 +14,10 @@ load_dotenv()
 URL = os.environ["SUPABASE_URL"]
 db = create_client(URL, os.environ["SUPABASE_SERVICE_ROLE_KEY"])
 app = FastAPI(title="Eventk")
-EVENT = "*, categories(name), venues(name,city,address,capacity), tickets(*)"
+# Every event column except image_data, which is large and served by the photo route.
+EVENT_COLUMNS = ("id,organizer_id,venue_id,category_id,title,description,image_url,image_mime,"
+                 "starts_at,ends_at,status,venue_status,created_at,budget,rejection_reason")
+EVENT = EVENT_COLUMNS + ", categories(name), venues(name,city,address,capacity), tickets(*)"
 
 def auth_client():  # a fresh client, so one user's session never leaks to another
     return create_client(URL, os.environ["SUPABASE_ANON_KEY"])
@@ -128,7 +131,7 @@ def options():
             "venues": db.table("venues").select("*").eq("available", True).execute().data}
 
 @app.get("/api/events")
-def events(q: str = "", city: str = "", category: str = "", date: str = "", max_price: float | None = None):
+def events(q: str = "", city: str = "", category: str = "", date: str = "", max_price: float | None = None, tz_offset: int = 0):
     rows = db.table("events").select(EVENT).eq("status", "approved").eq("venue_status", "approved").order("starts_at").execute().data
     visible = []
     for event in rows:
@@ -154,7 +157,9 @@ def events(q: str = "", city: str = "", category: str = "", date: str = "", max_
             continue
         if category and str(event.get("category_id")) != category:
             continue
-        if date and not start.startswith(date):
+        # tz_offset is JavaScript's getTimezoneOffset(): minutes from local time to UTC
+        local_date = (start_at.astimezone(timezone.utc) - timedelta(minutes=max(-840, min(tz_offset, 840)))).date()
+        if date and local_date.isoformat() != date:
             continue
         if max_price is not None and not any(float(ticket.get("price", 0)) <= max_price for ticket in tickets):
             continue
@@ -187,7 +192,7 @@ def my_bookings(u=Depends(role("attendee"))):
 
 @app.get("/api/organizer/events")
 def organizer_events(u=Depends(role("organizer"))):
-    rows = db.table("events").select("*, venues(name), tickets(*, bookings(amount,status))")\
+    rows = db.table("events").select(EVENT_COLUMNS + ", venues(name), tickets(*, bookings(amount,status))")\
         .eq("organizer_id", u["id"]).order("starts_at").execute().data
     for e in rows:
         e["sold"] = sum(t["sold"] for t in e["tickets"])
@@ -229,19 +234,30 @@ def create_event(d: Event, u=Depends(role("organizer"))):
         raise
     return {"ok": True, "id": event_id, "published": False, "status": "pending"}
 
+def image_type(data: bytes):
+    """Identify an image by its content; the client's Content-Type can't be trusted."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
 @app.post("/api/organizer/events/{id}/photo")
 async def upload_event_photo(id: int, photo: UploadFile = File(...), u=Depends(role("organizer"))):
     owned("events", id, "organizer_id", u)
-    if not photo.content_type or not photo.content_type.startswith("image/"):
-        raise HTTPException(400, "Only image files can be uploaded")
     data = await photo.read()
     if not data:
         raise HTTPException(400, "The photo is empty")
     if len(data) > 5 * 1024 * 1024:
         raise HTTPException(400, "The photo must be 5 MB or smaller")
+    mime = image_type(data)
+    if not mime:
+        raise HTTPException(400, "Only JPEG, PNG or WebP photos can be uploaded")
     db.table("events").update({
         "image_data": base64.b64encode(data).decode("ascii"),
-        "image_mime": photo.content_type
+        "image_mime": mime
     }).eq("id", id).execute()
     return {"ok": True}
 
@@ -254,7 +270,15 @@ def event_photo(id: int):
         data = base64.b64decode(rows[0]["image_data"])
     except Exception:
         raise HTTPException(404, "Photo not found")
-    return Response(content=data, media_type=rows[0].get("image_mime") or "application/octet-stream")
+    mime = image_type(data)  # also blocks unsafe files stored before this check existed
+    if not mime:
+        raise HTTPException(404, "Photo not found")
+    return Response(content=data, media_type=mime, headers={"X-Content-Type-Options": "nosniff"})
+
+def require_available(venue_id):
+    rows = db.table("venues").select("available").eq("id", venue_id).execute().data
+    if not rows or not rows[0]["available"]:
+        raise HTTPException(400, "The selected venue is unavailable")
 
 def editable(id, u):
     e = owned("events", id, "organizer_id", u)
@@ -266,6 +290,8 @@ def editable(id, u):
 def edit_event(id: int, d: Event, u=Depends(role("organizer"))):
     e = editable(id, u)
     values = event_values(d)
+    values.pop("tickets", None)  # tickets live in their own table
+    require_available(d.venue_id)
     if d.venue_id != e["venue_id"]:
         sold = db.table("tickets").select("quantity").eq("event_id", id).execute().data
         venue = db.table("venues").select("capacity").eq("id", d.venue_id).single().execute().data
@@ -282,7 +308,8 @@ def add_ticket(id: int, d: Ticket, u=Depends(role("organizer"))):
 
 @app.post("/api/organizer/events/{id}/submit")
 def submit(id: int, u=Depends(role("organizer"))):
-    editable(id, u)
+    e = editable(id, u)
+    require_available(e["venue_id"])
     if not db.table("tickets").select("id").eq("event_id", id).execute().data:
         raise HTTPException(400, "Add a ticket type first")
     db.table("events").update({"status": "pending", "venue_status": "pending"}).eq("id", id).execute()
@@ -297,7 +324,7 @@ def attendees(id: int, u=Depends(role("organizer"))):
 @app.get("/api/manager")
 def manager(u=Depends(role("venue_manager"))):
     return {"venues": db.table("venues").select("*").eq("manager_id", u["id"]).execute().data,
-        "requests": db.table("events").select("*, venues!inner(name,manager_id)")
+        "requests": db.table("events").select(EVENT_COLUMNS + ", venues!inner(name,manager_id)")
             .eq("venues.manager_id", u["id"]).neq("status", "draft").order("starts_at").execute().data}
 
 @app.post("/api/manager/venues")
@@ -334,7 +361,7 @@ def venue_decision(id: int, decision: str, u=Depends(role("venue_manager"))):
 def admin(u=Depends(role("admin"))):
     users = db.table("profiles").select("*").order("created_at").execute().data
     evs = db.table("events").select(
-        "*, venues(name,city), categories(name), profiles(full_name,email)"
+        EVENT_COLUMNS + ", venues(name,city), categories(name), profiles(full_name,email)"
     ).neq("status", "draft").execute().data
     paid = db.table("payments").select("amount").eq("status", "success").execute().data
     return {"users": users, "events": evs, "stats": {"Users": len(users),
@@ -393,8 +420,7 @@ def admin_users(u=Depends(role("admin"))):
 @app.get("/api/admin/events")
 def admin_events(u=Depends(role("admin"))):
     return db.table("events").select(
-        "*, categories(name), venues(name,city,address,capacity), "
-        "profiles(full_name,email), tickets(*)"
+        EVENT + ", profiles(full_name,email)"
     ).neq("status", "draft").order("created_at", desc=True).execute().data
 
 @app.get("/api/admin/overview")
