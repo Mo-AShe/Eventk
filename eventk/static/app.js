@@ -491,6 +491,17 @@ menus.admin = {home: 'Dashboard', users: 'Users', events: 'Events', bookings: 'B
 
 const logout = () => { token = user = cart = after = null; sessionStorage.removeItem('token'); sessionStorage.removeItem('state'); };
 
+const bellIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
+async function showUnread() {
+  try {
+    const count = (await api('notifications')).filter(n => !n.read).length, bell = $('#nav .bell');
+    if (!bell || !count) return;
+    bell.querySelector('b')?.remove();
+    bell.insertAdjacentHTML('beforeend', `<b>${count > 9 ? '9+' : count}</b>`);
+    bell.setAttribute('aria-label', `Notifications, ${count} unread`);
+  } catch { /* the bell still works without a count */ }
+}
+
 async function render() {
   const n = ++seq, who = user?.role || 'visitor', pages = user ? roles[who] : visitor;
   let name = location.pathname.split('/').pop().replace('.html', '');
@@ -502,8 +513,11 @@ async function render() {
   document.body.classList.toggle('visitor-home', who === 'visitor' && name === 'home');
   $('#nav').innerHTML = Object.entries(menus[who])
     .filter(([h]) => !(who === 'visitor' && name === 'login' && h === 'register'))
-    .map(([h, t]) => `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
+    .map(([h, t]) => h === 'notifications'
+      ? `<a class="bell" href="${url(h)}" title="${t}" aria-label="${t}" ${h === name ? 'aria-current="page"' : ''}>${bellIcon}</a>`
+      : `<a href="${url(h)}" ${h === name ? 'aria-current="page"' : ''}>${t}</a>`).join('') +
     (user ? button('Log out', () => { logout(); go('home'); }) : '');
+  if (user) showUnread();
   $('#main').innerHTML = '<p class="empty-state" role="status">Loading page…</p>';
   try {
     opts = await api('options');
