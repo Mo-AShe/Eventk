@@ -30,7 +30,7 @@ const select = (name, label, list, value) => `<label>${label}<br><select name="$
   list.map(([v, t]) => `<option value="${esc(v)}" ${v == value ? 'selected' : ''}>${esc(t)}</option>`).join('') + '</select></label>';
 const grid = (list, card) => list.length ? `<div class="grid">${list.map(x => `<article>${card(x)}</article>`).join('')}</div>` : '<p class="empty-state">Nothing here yet.</p>';
 const table = (headers, rows, empty = 'No records to display.') => rows.length
-  ? `<div class="tw"><table><thead><tr>${headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+  ? `<div class="tw"><table><thead><tr>${headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => `<td data-label="${esc(headers[i])}">${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
   : `<p class="empty-state">${esc(empty)}</p>`;
 const filterForm = (id, fields) => form(id, fields, 'Apply filters', async values => {
   adminFilters[id] = values;

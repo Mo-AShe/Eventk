@@ -1135,3 +1135,32 @@ tbody tr:hover { background: #f7faff; }
   nav { width: 100%; flex-wrap: nowrap; overflow-x: auto; }
   nav a, nav button { flex: 0 0 auto; white-space: nowrap; }
 }
+
+/* ===== Responsive layouts ===== */
+img, svg { max-width: 100%; }
+main, article, form, .grid > *, .stat-grid > *, .chart-grid > * { min-width: 0; }
+article, td { overflow-wrap: anywhere; }
+.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+.stat-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.chart-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+
+@media (max-width: 700px) {
+  main, .admin-mode main { width: 100%; padding: 1.25rem 1rem; }
+  h1 { font-size: 1.7rem; }
+  h2 { margin-top: 2rem; }
+  header, .admin-mode header { height: auto; padding: 0 1rem .5rem; }
+  input, select, textarea { font-size: 16px; } /* stops iOS zooming on focus */
+  form, form[data-id="search"] { grid-template-columns: 1fr; }
+  form .button, form button { width: 100%; }
+  .hero { padding: 1.5rem 1.25rem; }
+  #msg:not(:empty) { bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+
+  /* each table row becomes a card */
+  .tw { border: 0; background: none; overflow: visible; }
+  .tw table, .tw tbody, .tw tr, .tw td { display: block; width: 100%; min-width: 0; }
+  .tw thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tw tr { margin-bottom: .75rem; border: var(--border); border-radius: var(--radius-md); background: #fff; }
+  .tw td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; border: 0; border-bottom: var(--border); text-align: right; }
+  .tw td:last-child { border-bottom: 0; }
+  .tw td::before { content: attr(data-label); color: var(--muted); font-weight: 600; text-align: left; }
+}
