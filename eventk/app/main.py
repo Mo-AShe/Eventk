@@ -251,6 +251,8 @@ def image_type(data: bytes):
 @app.post("/api/organizer/events/{id}/photo")
 async def upload_event_photo(id: int, photo: UploadFile = File(...), u=Depends(role("organizer"))):
     owned("events", id, "organizer_id", u)
+    if not photo.filename:
+        raise HTTPException(400, "Please choose a photo file")
     data = await photo.read()
     if not data:
         raise HTTPException(400, "The photo is empty")
@@ -259,10 +261,15 @@ async def upload_event_photo(id: int, photo: UploadFile = File(...), u=Depends(r
     mime = image_type(data)
     if not mime:
         raise HTTPException(400, "Only JPEG, PNG or WebP photos can be uploaded")
-    db.table("events").update({
-        "image_data": base64.b64encode(data).decode("ascii"),
-        "image_mime": mime
-    }).eq("id", id).execute()
+    try:
+        updated = db.table("events").update({
+            "image_data": base64.b64encode(data).decode("ascii"),
+            "image_mime": mime
+        }).eq("id", id).execute().data
+    except APIError as e:
+        raise HTTPException(400, f"The photo could not be saved to the database: {e.message}") from e
+    if not updated:
+        raise HTTPException(400, "The event photo could not be saved")
     return {"ok": True}
 
 @app.get("/api/events/{id}/photo")

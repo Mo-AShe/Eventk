@@ -84,6 +84,10 @@ function eventForm(e = {}) {
     let photo = null;
     if (d instanceof FormData) {
       photo = d.get('photo');
+      if (photo && photo.size) {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type)) throw Error('Please select a JPEG, PNG or WebP image.');
+        if (photo.size > 4 * 1024 * 1024) throw Error('The event photo must be 4 MB or smaller.');
+      }
       d = Object.fromEntries([...d.entries()].filter(([key, value]) => key !== 'photo'));
       delete d.image_url;
     }
